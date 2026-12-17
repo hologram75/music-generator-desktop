@@ -2,9 +2,61 @@
 
 Der optionale MCP-Server steuert die **laufende Desktop-App**. Er verwendet dieselbe Datenbank, dieselben Modellprüfungen, dieselbe Engine und denselben Queue-Worker. Aktionen erscheinen auch in der Oberfläche. Ein MCP-Client startet keine zweite Datenbankinstanz und keine zweite Engine.
 
-## Aktivieren
+Unter **Einstellungen → MCP & Integrationen** gibt es zwei unabhängige Zugänge. Beide sind anfangs ausgeschaltet. Für [lokale Clients](#lokalen-mcp-dienst-aktivieren) kannst du den MCP-Dienst auf dem Rechner oder im LAN aktivieren. Für ChatGPT genügt der folgende Tunnel. Die vollständige Werkzeugliste weiter unten gilt für den lokalen Dienst.
 
-Den ersten Startassistenten in der Desktop-App abschließen. Unter **Einstellungen → MCP** den Dienst aktivieren, den Zugriff auf **diesen Rechner** oder das **lokale Netzwerk** wählen und mit dem eigenen MCP-Knopf anwenden. Die Auswahl bleibt nach einem App-Neustart erhalten; standardmäßig ist MCP deaktiviert und nur für diesen Rechner konfiguriert.
+## ChatGPT verbinden
+
+Die App startet den [OpenAI Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels) über eine ausgehende HTTPS-Verbindung. Der Tunnel-Client reicht Aufrufe an einen eigenen, nur auf diesem Rechner erreichbaren Endpunkt weiter. Du brauchst weder eine Routerfreigabe noch ein LAN-Zertifikat. Lass den Rechner und die App während der Nutzung eingeschaltet.
+
+### Voraussetzungen und Einrichtung
+
+1. Prüfe in [ChatGPT im Web](https://chatgpt.com/#settings/Connectors), ob dein Workspace benutzerdefinierte MCP-Server über **Tunnel** und die gewünschten Schreibaktionen erlaubt. Die [Voraussetzungen von OpenAI](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) hängen von Tarif, Rolle und Workspace ab.
+2. Erstelle auf der [OpenAI Platform](https://platform.openai.com/settings/organization/tunnels) einen eigenen privaten Tunnel für diese App und kopiere seine ID (`tunnel_…`). Zum Anlegen brauchst du **Tunnels → Read + Manage**. Erstelle einen [Laufzeitschlüssel](https://platform.openai.com/settings/organization/api-keys) mit **Tunnels → Read + Use** für diesen Tunnel. Verwende dafür weder einen Admin-Schlüssel noch den lokalen MCP-Zugangsschlüssel.
+3. Lade den vollständigen [Tunnel-Client von OpenAI](https://github.com/openai/tunnel-client/releases/latest) (ab v0.0.23) für Betriebssystem und Prozessor herunter und entpacke ihn. Lege `tunnel-client` (Windows `tunnel-client.exe`) in einem vertrauenswürdigen Verzeichnis im `PATH` der App ab. Alternativ setze `MUSIC_GENERATOR_TUNNEL_CLIENT` vor dem App-Start auf den absoluten Dateipfad. Die App startet den Client selbst.
+4. Öffne in Music Generator **Einstellungen → MCP & Integrationen → ChatGPT**. Aktiviere **ChatGPT verbinden** und trage **Tunnel-ID** und **Tunnel-Laufzeitschlüssel** ein. Erlaube unter **ChatGPT-Berechtigungen** für den ersten Test nur **Status und Warteschlange lesen** (`get_context`). Wähle **ChatGPT-Einstellungen anwenden**. Der Start kann länger als 30 Sekunden dauern.
+5. Füge in ChatGPT einen benutzerdefinierten MCP-Server hinzu. Wähle **Tunnel**, den angelegten Tunnel oder seine ID und **No authentication**. Der Laufzeitschlüssel gehört ausschließlich in Music Generator. Scanne die Werkzeuge, prüfe die Liste und nutze die Verbindung zunächst privat.
+6. Wähle die Verbindung im Chat und frage „Prüfe mit get_context, ob Music Generator bereit ist.“ Vergleiche die Antwort mit der App und prüfe die **Tunnel-Aktivität** in der App. Ein erfolgreicher Werkzeugaufruf aus dem Chat bestätigt den gesamten Verbindungsweg.
+
+### Zugriff begrenzen
+
+Alle Personen mit Zugriff auf diese Verbindung teilen sich dieselben Rechte. Die App authentifiziert sie nicht einzeln. Beschränke den Tunnel und die ChatGPT-Verbindung auf vertrauenswürdige Personen. Werkzeugargumente und Antworten, etwa ein Generierungsprompt oder freigegebene Songtitel, laufen über OpenAI. Die Musik wird lokal berechnet. Audiodateien werden über diese Werkzeuge nicht übertragen.
+
+| Werkzeug | Freigabe |
+| --- | --- |
+| `get_context` | Bereitschaft, Generierungsregeln und Anzahl laufender und wartender Aufträge prüfen |
+| `list_models` | Installierte Modelle abfragen |
+| `list_songs` | Titel, IDs und weitere Metadaten durchsuchen, ohne Prompts oder Liedtexte zurückzugeben |
+| `get_song` | Status und Fortschritt eines Songs anhand seiner ID prüfen |
+| `generate_music` | Einen neuen Song oder Varianten eines vorhandenen Songs in die Warteschlange stellen |
+| `update_song` | Titel, Favoritenstatus oder Ordnerzuordnung ändern |
+| `cancel_job` | Einen Songauftrag abbrechen |
+
+Bei der Ersteinrichtung sind die vier Leserechte vorausgewählt. Für `update_song` und `cancel_job` muss der Client nach deiner Zustimmung `confirm: true` senden. Diese Angabe kommt vom Client. Gib diese Rechte nur frei, wenn du ihm vertraust.
+
+Wende geänderte Rechte in Music Generator an und aktualisiere die Werkzeugliste in ChatGPT. Die App prüft die Freigabe bei jedem Aufruf. Auch eine veraltete Werkzeugliste in ChatGPT kann diese Prüfung nicht umgehen.
+
+Für einen ersten Song erlaube zusätzlich `list_models`, `generate_music` und `get_song`. Frage „Welche Modelle sind installiert? Erzeuge mit einem verfügbaren Modell ein zehnsekündiges Synthwave-Instrumental und nenne mir die Song-ID.“ Die ID bestätigt die Annahme. Frage anschließend „Wie weit ist dieser Song?“ Den fertigen Song kannst du in der Desktop-Bibliothek abspielen.
+
+ChatGPT kann pro Aufruf eine bis drei Versionen anfordern. Bei der Annahme dürfen zusammen mit bereits wartenden und laufenden Aufträgen höchstens drei Aufträge anstehen. Auch Aufträge aus der Desktop-App, Stem-Trennungen und Stem-Exporte zählen mit. Identische Anfragen innerhalb von 60 Sekunden liefern dieselben Song-IDs.
+
+### Verbindung prüfen und beenden
+
+Mit **Beim App-Start verbinden** und **Automatisch neu verbinden** kannst du den Start und erneute Verbindungsversuche getrennt einstellen. Ohne automatischen Start kannst du nach einem App-Neustart die Verbindung über **ChatGPT-Einstellungen anwenden** starten. Lass das Schlüsselfeld leer, um den gespeicherten Schlüssel weiterzuverwenden. Die App speichert die Tunnel-ID und Berechtigungen in `chatgpt-settings.json` im App-Datenordner und den Schlüssel im Systemschlüsselspeicher.
+
+- **Tunnel-Client läuft** bedeutet, dass der Client bereit ist und die OpenAI-Gegenstelle erfolgreich abgefragt hat. Die letzten 20 Werkzeugabfragen erscheinen mit UTC-Zeit und Werkzeugnamen im Arbeitsspeicher. Beim Trennen wird die Liste geleert.
+- **Verbindung testen** prüft lokal den MCP-Verbindungsaufbau und die Werkzeugliste. Die Startbereitschaft des Tunnel-Clients allein bestätigt noch keinen erfolgreichen Zugriff aus ChatGPT.
+- **Client startet nicht** – Prüfe den Dateipfad und die Ausführungsrechte. Eine über das Desktop-Symbol gestartete App kann einen anderen `PATH` als die Shell verwenden. Starte die App nach Änderungen der Umgebung vollständig neu. Bei signierten macOS-Builds kann die App-Sandbox den Start eines separat installierten Programms verhindern.
+- **Schlüssel nicht verfügbar** – Entsperre den Systemschlüsselspeicher. Unter Linux wird ein laufender Secret Service benötigt, unter macOS der Schlüsselbund, unter Windows die Anmeldeinformationsverwaltung.
+- **In ChatGPT fehlen Werkzeuge** – Prüfe die Tunnel-ID, die Rechte des Laufzeitschlüssels und die Freigaben in der App. Wiederhole den Scan im richtigen Workspace. Weitere Hinweise enthält die [Einrichtungsanleitung von OpenAI](https://github.com/openai/tunnel-client/blob/master/docs/onboarding.md).
+- **Verbindung trennen** beendet den ChatGPT-Zugang. Angenommene Aufträge bleiben in der Warteschlange. **Schlüssel entfernen** löscht den gespeicherten Schlüssel auf diesem Rechner. Falls er in fremde Hände geraten ist, sperre ihn zusätzlich auf der OpenAI Platform.
+
+### Integrationstest für die Entwicklung
+
+Mit installiertem Tunnel-Client führt `cargo test --manifest-path src-tauri/Cargo.toml --lib official_client_round_trip -- --ignored` den vollständigen lokalen Test mit einem simulierten OpenAI-Dienst aus. Er verwendet Testdaten und benötigt weder ein Konto noch einen echten Schlüssel.
+
+## Lokalen MCP-Dienst aktivieren
+
+Den ersten Startassistenten in der Desktop-App abschließen. Unter **Einstellungen → MCP & Integrationen** den Dienst aktivieren, den Zugriff auf **diesen Rechner** oder das **lokale Netzwerk** wählen und mit dem eigenen MCP-Knopf anwenden. Die Auswahl bleibt nach einem App-Neustart erhalten; standardmäßig ist MCP deaktiviert und nur für diesen Rechner konfiguriert.
 
 Der Dienst bietet **Streamable HTTP** über Loopback-HTTP oder über HTTPS im Netzwerkmodus. Neue Profile verwenden Port `32123`; `0` wählt bei jedem Start einen freien Port. Für eine dauerhaft konfigurierte Verbindung einen festen Port verwenden.
 
@@ -22,7 +74,7 @@ MCP-Änderungen gelten sofort und unabhängig vom allgemeinen **Speichern** oder
 ### Bestehende LAN-Clients auf HTTPS umstellen
 
 1. Deaktiviere MCP und ersetze den bisherigen, über HTTP verwendeten Schlüssel. Für den automatisch erzeugten Schlüssel die App beenden, `mcp-token` im App-Datenordner entfernen und die App neu starten. Bei Verwendung von `MUSIC_GENERATOR_MCP_TOKEN` den Wert in der Startumgebung ersetzen. Anschließend MCP wieder im Netzwerkmodus aktivieren.
-2. Kopiere **nur** `mcp-lan-tls/certificate.crt` aus dem App-Datenordner über einen vertrauenswürdigen Weg zum Client. Das ist das öffentliche CA-Zertifikat im DER-Format. Vergleiche den SHA-256-Wert der Kopie mit dem Fingerabdruck in **Einstellungen → MCP**. Mit OpenSSL: `openssl x509 -inform DER -in certificate.crt -noout -fingerprint -sha256`.
+2. Kopiere **nur** `mcp-lan-tls/certificate.crt` aus dem App-Datenordner über einen vertrauenswürdigen Weg zum Client. Das ist das öffentliche CA-Zertifikat im DER-Format. Vergleiche den SHA-256-Wert der Kopie mit dem Fingerabdruck in **Einstellungen → MCP & Integrationen**. Mit OpenSSL: `openssl x509 -inform DER -in certificate.crt -noout -fingerprint -sha256`.
 3. Importiere die CA in den Vertrauensspeicher, den der konkrete MCP-Client für TLS verwendet. Manche Clients nutzen einen eigenen Speicher. Für einen Client, dessen Prozess eine PEM-Datei erwartet, konvertiere mit `openssl x509 -inform DER -in certificate.crt -out music-generator-mcp-ca.pem`. Verwende einen Client, der die CA und die IP-Adresse prüft.
 4. Kopiere die neue HTTPS-Konfiguration aus den MCP-Einstellungen. Ersetze den alten HTTP-Endpunkt und den alten Schlüssel; verwende genau die angezeigte IP-Adresse. Bei einem Zertifikatsfehler prüfe CA und Adresse und lass die Zertifikatsprüfung aktiv.
 

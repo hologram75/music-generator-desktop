@@ -9,6 +9,7 @@ import { settingsQuery } from "../data";
 import { useSettingsDraft } from "./useSettingsDraft";
 import { PhoneAccessField } from "./PhoneAccessField";
 import { McpSettings } from "./McpSettings";
+import { ChatGptSettings } from "./ChatGptSettings";
 import { SettingsNavigation, settingsGroups, type SettingsPage } from "./SettingsNavigation";
 import { GeneralSettings } from "./GeneralSettings";
 import { GenerationSettings } from "./GenerationSettings";
@@ -108,6 +109,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
               {value === "library" && <LibrarySettings state={state} onMoveLibrary={() => navigate(props.onMoveLibrary)} />}
               {value === "appearance" && <AppearanceSettings layout={props.layout} onLayoutChange={props.onLayoutChange} />}
               {value === "mcp" && <McpSettings onBusyChange={setMcpSaving} />}
+              {value === "mcp" && page === "mcp" && <ChatGptSettings onBusyChange={setMcpSaving} />}
               {value === "about" && <AboutSettings state={state} build={props.build} onError={setPathError} />}
             </fieldset>}
           </section>)}

@@ -1,5 +1,8 @@
 //! Agent control shares the desktop's state, admission rules and queue worker.
 pub mod bridge;
+pub mod chat;
+mod chat_client;
+mod chat_policy;
 mod elicitation;
 mod library;
 mod native_tasks;

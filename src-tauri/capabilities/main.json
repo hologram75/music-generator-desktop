@@ -8,6 +8,7 @@
     "core:window:allow-start-dragging", "core:window:allow-close",
     "dialog:allow-confirm", "dialog:allow-message",
     { "identifier": "opener:allow-open-url", "allow": [
+      { "url": "https://developers.openai.com/api/docs/guides/secure-mcp-tunnels" },
       { "url": "https://github.com/**" },
       { "url": "https://alphatester.rabbitfire.de/**" },
       { "url": "https://www.nvidia.com/Download/index.aspx" },

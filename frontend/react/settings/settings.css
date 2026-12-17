@@ -211,3 +211,10 @@
 .installed-models-path { overflow-wrap: anywhere; }
 .installed-models-progress { margin-top: 18px; padding: 14px; border: 1px solid var(--theme-border, #ffffff12); border-radius: 8px; background: var(--theme-surface-low, #2b2d31); }
 @media (max-width: 760px) { .installed-models-table th:nth-child(2), .installed-models-table td:nth-child(2) { display: none; } }
+
+#settingsDlg .chat-settings { border-top: 1px solid var(--theme-line-strong, #45474e); padding-top: 16px; }
+.chat-settings summary { cursor: pointer; font-size: 13px; }
+.chat-settings .field, .chat-settings .mcp-actions, .chat-settings details { margin: 12px 0; }
+.chat-settings .chat-permissions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 4px 24px; }
+.chat-permissions legend { font-size: 14px; font-weight: 600; margin-bottom: 6px; }
+.chat-settings .mcp-actions button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }

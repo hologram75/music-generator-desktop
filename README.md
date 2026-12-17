@@ -6,7 +6,7 @@ Lokale Musikgenerierung als rahmenlose **Tauri-Desktop-App** für macOS, Windows
 
 ## Projektstatus
 
-**Quellstand 0.3.0** · Stable **fairydust**, veröffentlicht am 29. November 2026.
+**Quellstand 0.3.1** · [Windows x64 mit ChatGPT-Integration](https://github.com/hologram75/music-generator-desktop/releases/tag/v0.3.1) · Upstream-Stable **fairydust**, veröffentlicht am 29. November 2026.
 
 [Stable-Downloads](https://github.com/rabbitfiremediacreation/music-generator-desktop/releases/tag/v0.3.0) · [Versionshinweise](https://rabbitfiremediacreation.github.io/music-generator-desktop/de/guides/release-0-3-0/) · [Interaktiver Studio-Rundgang](https://rabbitfiremediacreation.github.io/music-generator-desktop/de/#features)
 
@@ -72,6 +72,7 @@ Der [Modellkatalog](models/catalog.json) enthält 25 zusätzliche Profile. 23 ha
 - Modelle und Songs außerhalb der App, mit wählbaren Speicherorten. Updates durch Austausch des Bundles.
 - macOS App Sandbox mit gespeicherten Ordnerfreigaben und vererbter Sandbox für die Engine.
 - **Agentische Steuerung per MCP:** In den Einstellungen ein- und ausschaltbarer TCP-Dienst für diesen Rechner oder das lokale Netzwerk für Modellwahl pro Song, Generierung, Varianten, Warteschlange, Bibliothek, Einstellungen, Audioanalyse, Stem-Separation, Mixer, Import und Export. Streamable HTTP mit Zugriffsschlüssel und kopierbarer HTTP-Client-Konfiguration nutzt denselben Zustand wie die Desktop-App; eine lokale stdio-Brücke bleibt optional. Einrichtung und Werkzeuge: [MCP-Anleitung](docs/mcp.md).
+- **ChatGPT über MCP** lässt sich unter **Einstellungen → MCP & Integrationen** separat aktivieren. Über einen privaten OpenAI-Tunnel kannst du installierte Modelle abfragen, Musik erzeugen und den Fortschritt verfolgen. Die Audioverarbeitung bleibt lokal. Werkzeuganfragen und Antworten laufen über OpenAI. Die Verbindung erfordert Internetzugriff, einen passenden Workspace und den separaten Tunnel-Client. [ChatGPT einrichten und Rechte festlegen](docs/mcp.md#chatgpt-verbinden)
 
 ## Erster Song
 

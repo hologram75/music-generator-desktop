@@ -6,7 +6,7 @@ use semver::Version;
 use serde_json::{json, Value};
 use std::cmp::Ordering;
 
-pub(crate) const RELEASE_REPOSITORY: &str = "rabbitfiremediacreation/music-generator-desktop";
+pub(crate) const RELEASE_REPOSITORY: &str = "hologram75/music-generator-desktop";
 const API_ROOT: &str = "https://api.github.com/repos";
 const INSTALLED_BUILD: Option<&str> = option_env!("MUSIC_GENERATOR_UPDATE_BUILD");
 
@@ -275,7 +275,7 @@ mod tests {
 
     #[test]
     fn platform_downloads_require_a_published_release_from_the_requested_stream() {
-        let url = "https://github.com/rabbitfiremediacreation/music-generator-desktop/releases/download/daily-10/Music-Generator-0.3.0-linux-x64-cuda.AppImage";
+        let url = "https://github.com/hologram75/music-generator-desktop/releases/download/daily-10/Music-Generator-0.3.0-linux-x64-cuda.AppImage";
         let mut release = json!({
             "tag_name": "daily-10", "draft": false, "prerelease": true,
             "assets": [{"name": "Music-Generator-0.3.0-linux-x64-cuda.AppImage", "browser_download_url": url}],
@@ -296,11 +296,11 @@ mod tests {
     #[test]
     fn update_links_are_limited_to_the_desktop_release_repository() {
         for (url, accepted) in [
-            ("https://github.com/rabbitfiremediacreation/music-generator-desktop/releases/download/v0.3.0/Music-Generator-0.3.0-macos-arm64.zip", true),
+            ("https://github.com/hologram75/music-generator-desktop/releases/download/v0.3.0/Music-Generator-0.3.0-macos-arm64.zip", true),
             ("https://github.com/frankhildebrandt/music-generator/releases/download/v0.3.0/app.zip", false),
             ("https://github.com/rabbitfiremediacreation/music-generator/releases/download/v0.3.0/app.zip", false),
-            ("https://github.com/rabbitfiremediacreation/music-generator-desktop-fake/releases/download/v0.3.0/app.zip", false),
-            ("http://github.com/rabbitfiremediacreation/music-generator-desktop/releases/download/v0.3.0/app.zip", false),
+            ("https://github.com/hologram75/music-generator-desktop-fake/releases/download/v0.3.0/app.zip", false),
+            ("http://github.com/hologram75/music-generator-desktop/releases/download/v0.3.0/app.zip", false),
         ] {
             let asset = serde_json::json!({ "browser_download_url": url });
             assert_eq!(super::release_asset_url(&asset).is_some(), accepted, "{url}");
@@ -330,7 +330,7 @@ mod tests {
 
     #[test]
     fn preview_updater_ignores_separate_engine_zip_assets() {
-        let url = "https://github.com/rabbitfiremediacreation/music-generator-desktop/releases/download/daily-10/Music-Generator-0.3.0-macos-arm64.zip";
+        let url = "https://github.com/hologram75/music-generator-desktop/releases/download/daily-10/Music-Generator-0.3.0-macos-arm64.zip";
         let release = json!({
             "tag_name": "daily-10", "draft": false, "prerelease": true,
             "assets": [

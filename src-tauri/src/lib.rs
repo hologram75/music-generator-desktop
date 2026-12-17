@@ -216,6 +216,11 @@ pub fn run() {
             commands::cancel_download,
             commands::get_settings,
             menu::configure_app_menu,
+            mcp::chat::chat_status,
+            mcp::chat::chat_save,
+            mcp::chat::chat_disconnect,
+            mcp::chat::chat_forget,
+            mcp::chat::chat_test,
             mcp::settings::get_mcp_settings,
             mcp::settings::get_mcp_http_connection,
             mcp::settings::save_mcp_settings,
@@ -268,6 +273,7 @@ pub fn run() {
             }
         }
         if let tauri::RunEvent::Exit = event {
+            mcp::chat::stop(app);
             mcp::transport::stop(app);
             if let Some(state) = app.try_state::<Arc<state::AppState>>() {
                 state.begin_shutdown();
