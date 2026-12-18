@@ -100,12 +100,15 @@ pub(crate) fn catalog_data(state: &AppState) -> Result<Value> {
             .collect(),
     );
     result["title_model"] = crate::titles::status(root, &verifier);
+    result["vision_model"] =
+        json!(crate::vision::model::manifest().status(&settings, &state.resources, &verifier));
     result["selection"] = json!(Selection::from_settings(&settings));
     result["model_profiles"] = json!(settings.model_profiles);
     result["expert_mode"] = json!(settings.expert_mode);
     let hardware = crate::hardware::inspect();
     result["recommended_profiles"] =
         json!(catalog.recommendations_for_build(hardware, &state.resources, &state.db.root));
+    result["starter_profiles"] = json!(catalog.starter_profiles(hardware));
     result["profiles"] = Value::Array(
         catalog
             .profiles
@@ -344,6 +347,23 @@ pub async fn change_models_folder(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn catalog_lists_image_analysis_as_one_disabled_optional_model() {
+        let temp = tempfile::tempdir().unwrap();
+        let db = crate::db::Database::open(temp.path()).unwrap();
+        let before = Selection::from_settings(&db.settings().unwrap());
+        let state = AppState::new(db, temp.path().join("resources"));
+        let catalog = catalog_data(&state).unwrap();
+        assert_eq!(catalog["selection"], json!(before));
+        let vision = &catalog["vision_model"];
+        assert_eq!(vision["enabled"], false);
+        assert_eq!(vision["verified"], false);
+        assert_eq!(vision["present"], false);
+        assert_eq!(vision["estimated_bytes"], 1_552_463_168_u64);
+        assert_eq!(vision["files"].as_array().unwrap().len(), 2);
+        assert!(!temp.path().join("models").exists());
+    }
 
     #[test]
     fn exposes_the_ram_shortfall_of_an_unavailable_profile() {

@@ -99,7 +99,7 @@ pub async fn bootstrap<R: tauri::Runtime>(
     startup.ensure_current(attempt)?;
     startup.report(&app, attempt, "interface", None);
     Ok(
-        json!({"needs_setup":needs_setup,"optional_engines":crate::engine_packages::managed(),"recommended_profiles":crate::catalog::catalog().recommended_profiles(hardware),"settings":settings,"hardware":hardware,"manifest":crate::manifest::manifest(),"title_model":crate::titles::manifest().model,"error":null,"version":env!("CARGO_PKG_VERSION"),"data_dir":state.db.root,
+        json!({"needs_setup":needs_setup,"optional_engines":crate::engine_packages::managed(),"recommended_profiles":crate::catalog::catalog().recommended_profiles(hardware),"starter_profiles":crate::catalog::catalog().starter_profiles(hardware),"settings":settings,"hardware":hardware,"manifest":crate::manifest::manifest(),"title_model":crate::titles::manifest().model,"error":null,"version":env!("CARGO_PKG_VERSION"),"data_dir":state.db.root,
             "installed_build": { "version": crate::updates::installed_version(), "stream": crate::updates::bundled_stream() }
         }),
     )
@@ -482,6 +482,7 @@ pub fn get_settings(state: Desktop<'_>) -> Result<Value> {
         &state.resources,
         &state.db.root
     ));
+    result["starter_profiles"] = json!(crate::catalog::catalog().starter_profiles(hardware));
     result["dit_xl_available"] = json!(PathBuf::from(settings.models_dir)
         .join("acestep-v15-xl-sft-Q8_0.gguf")
         .is_file());
@@ -548,6 +549,11 @@ pub(crate) async fn analyze_audio(
     }
     let settings = crate::admission::analysis_settings(state, selection)?;
     let cancel = operation.cancellation();
+    let (data, filename) = tauri::async_runtime::spawn_blocking(move || {
+        crate::analysis_format::engine_input(data, filename)
+    })
+    .await
+    .map_err(|_| message("audio_read"))??;
     let engine = state.start_engine(&operation, &settings).await?;
     let _awake = crate::power::KeepAwake::new();
     engine

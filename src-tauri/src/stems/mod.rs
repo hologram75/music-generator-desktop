@@ -10,12 +10,13 @@ pub mod mix;
 pub mod model;
 pub(crate) mod model_layer;
 mod native;
+mod new_lyrics;
 pub mod probe;
 mod removal;
 mod resample;
 pub mod source;
 pub(crate) mod spectral;
-mod wave;
+pub(crate) mod wave;
 
 #[cfg(test)]
 mod tests;

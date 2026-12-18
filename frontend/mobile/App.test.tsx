@@ -112,16 +112,16 @@ it("uploads only the audio idea the phone user confirms", async () => {
   expect(analyses[0][1].body.get("audio").name).toBe("replacement.wav");
 });
 
-it("rejects audio ideas the engine cannot decode before uploading them", async () => {
+it("rejects audio ideas the app cannot convert before uploading them", async () => {
   render(<App />);
   fireEvent.click(await screen.findByRole("button", { name: "Create" }));
   const picker = await screen.findByLabelText("Use an audio idea");
-  expect(picker.getAttribute("accept")).toBe(".wav,.mp3,audio/wav,audio/mpeg");
+  expect(picker.getAttribute("accept")).toContain(".m4a");
 
-  fireEvent.change(picker, { target: { files: [new File(["music"], "memo.m4a")] } });
-  await screen.findByText("memo.m4a");
+  fireEvent.change(picker, { target: { files: [new File(["music"], "memo.opus")] } });
+  await screen.findByText("memo.opus");
   fireEvent.click(screen.getByRole("button", { name: "Analyze recording" }));
-  await screen.findByText("Choose a WAV or MP3 file.");
+  await screen.findByText("Choose a WAV, MP3, FLAC, M4A or Ogg Vorbis file.");
   expect(request.mock.calls.some(([path]) => path === "/api/analyze")).toBe(false);
 });
 
@@ -178,10 +178,8 @@ it("rolls a HeartMuLa prompt and submits it separately from style tags and lyric
   const generate = screen.getByRole("button", { name: "Generate on computer" }) as HTMLButtonElement;
   expect(generate.disabled).toBe(true);
   fireEvent.change(style, { target: { value: "jazz, keys" } });
-  const random = vi.spyOn(Math, "random").mockReturnValue(0.5);
   fireEvent.click(screen.getByRole("button", { name: "Roll a random prompt" }));
-  random.mockRestore();
-  expect(prompt.value).toBe("A victory anthem for a losing team, warm tape saturation, with a long atmospheric intro");
+  expect(prompt.value).toMatch(/ sings .* The chorus .* mix with .+\.$/);
   fireEvent.change(screen.getByRole("textbox", { name: "Lyrics" }), { target: { value: "[chorus]\nThe road is clear" } });
   fireEvent.change(screen.getByRole("spinbutton", { name: "Seed" }), { target: { value: "42" } });
   const duration = screen.getByRole("spinbutton", { name: "Length (seconds)" }) as HTMLInputElement;

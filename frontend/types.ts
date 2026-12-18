@@ -17,12 +17,14 @@ export interface Settings {
   export_formats?: AudioFormat[];
   expert_mode: boolean;
   generate_cover_art?: boolean;
+  labs_new_lyrics?: boolean;
   cover_art_supported?: boolean;
   cover_art_installed?: boolean;
   update_stream: UpdateStream;
   cpu_iteration_behavior: CpuIterationBehavior;
   stem_engine?: StemEngine;
   recommended_profiles?: ModelSelection[];
+  starter_profiles?: ModelSelection[];
   cpu_only?: boolean;
   poll_interval: number; timeout_minutes: number; mode: "single" | "split";
   vae_chunk: number | null; tested_fingerprint: string; setup_complete: boolean;
@@ -140,11 +142,12 @@ export interface Update { native?: boolean; available: boolean; return_to_stable
 export interface Model { file: string; estimated_bytes: number; sha256: string; kind: string }
 export interface Bootstrap {
   recommended_profiles: ModelSelection[];
+  starter_profiles?: ModelSelection[];
   optional_engines?: boolean;
   needs_setup: boolean; settings: Settings; version: string; data_dir: string; error: string | null;
   installed_build: InstalledBuild;
   hardware: {
-    ram_bytes: number; gpu: string; vram_bytes: number | null; recommended_lm: string; vae_chunk: number | null; platform: string; cpu_only: boolean;
+    ram_bytes: number; gpu: string; vram_bytes: number | null; recommended_lm: string; vae_chunk: number | null; platform: string; cpu_only: boolean; integrated_gpu?: boolean;
     nvidia?: { compute_capability: string | null; driver_version: string | null } | null;
     cuda?: { minimum_compute_capability: string; architecture_supported: boolean | null } | null;
   };
@@ -180,7 +183,7 @@ export interface HuggingFaceDiscovery {
   candidates: HuggingFaceCandidate[];
   unavailable_repositories: string[];
 }
-export type ModelRemoval = { kind: "file"; file: string } | { kind: "profile"; selection: ModelSelection };
+export type ModelRemoval = { kind: "file"; file: string } | { kind: "profile"; selection: ModelSelection } | { kind: "vision" };
 export interface ModelAbilities {
   min_duration: number; max_duration: number; max_variants: number;
   prompt: boolean; lyrics: boolean; lyrics_required: boolean; instrumental: boolean;
@@ -240,6 +243,13 @@ export interface CatalogModel {
   hf_discovered?: boolean;
 }
 export interface TitleModel extends Model { verified: boolean; present: boolean; partial_bytes: number }
+export interface VisionModel {
+  files: Model[]; enabled: boolean; runtime_available: boolean; verified: boolean; present: boolean;
+  estimated_bytes: number; download_bytes: number; local_bytes: number;
+}
+export interface MusicSuggestion {
+  prompt: string; style: string; bpm: number; timesignature: "2" | "3" | "4" | "6";
+}
 export interface LoraUse { id: string; scale: number }
 export interface LoraSource { repository: string; revision: string; directory: string; weights?: string }
 export interface LoraAdapter {
@@ -303,11 +313,13 @@ export interface LoraSuggestions {
 }
 export interface ModelCatalog {
   title_model: TitleModel;
+  vision_model?: VisionModel;
   loras?: LoraAdapter[];
   version: number; revision: string; models: CatalogModel[];
   expert_mode: boolean; expert_families: string[];
   basic_models: { synthesis: string[]; language: string[] };
   recommended_profiles: ModelSelection[];
+  starter_profiles?: ModelSelection[];
   profiles?: CatalogProfile[];
   providers: { id: string; name: string; status: "available" | "planned" | "preview"; adapter: string | null; source: string }[];
   ace_step_available?: boolean;
@@ -316,7 +328,7 @@ export interface ModelCatalog {
   models_dir: string; busy: boolean;
 }
 
-export type SettingsPatch = Partial<Pick<Settings, "timeout_minutes" | "songs_dir" | "models_dir" | "lm_device" | "export_format" | "expert_mode" | "cpu_iteration_behavior" | "update_stream" | "generate_cover_art" | "stem_engine">>;
+export type SettingsPatch = Partial<Pick<Settings, "timeout_minutes" | "songs_dir" | "models_dir" | "lm_device" | "export_format" | "expert_mode" | "cpu_iteration_behavior" | "update_stream" | "generate_cover_art" | "labs_new_lyrics" | "stem_engine">>;
 
 /** Export content and dialog labels; the destination is chosen in the backend's native dialog. */
 export interface ExportRequest { kind: "audio" | "midi" | "lyrics" | "zip"; id: string | null; folder: string | null; filename: string; title: string; format?: AudioFormat }

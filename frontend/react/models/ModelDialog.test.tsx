@@ -181,6 +181,24 @@ it("lists both AudioCraft NC profiles and downloads only the one explicitly conf
   }));
 });
 
+it("shows a former recommendation as it is and offers the new one in Simple Mode", async () => {
+  const smaller = { ...standard, language: "acestep-5Hz-lm-0.6B-Q8_0.gguf" };
+  const profiles = { expert_mode: false, recommended_profiles: [smaller], starter_profiles: [smaller, standard] };
+  const invoke = ipc.invoke.getMockImplementation()!;
+  ipc.invoke.mockImplementation(async (name, args) => {
+    if (name === "model_catalog") return { ...structuredClone(catalogFixture), ...profiles };
+    if (name === "get_settings") return { ...saved(), ...profiles };
+    return invoke(name, args);
+  });
+  mountControls();
+  const dialog = within(await open());
+  expect(await dialog.findByText("1.7B")).toBeTruthy();
+  expect(dialog.queryByText(/benötigt den Expert Mode/)).toBeNull();
+  fireEvent.click(dialog.getByRole("button", { name: "Empfohlene Auswahl übernehmen" }));
+  expect(await dialog.findByText("0.6B · Empfohlen")).toBeTruthy();
+  expect(dialog.queryByRole("button", { name: "Empfohlene Auswahl übernehmen" })).toBeNull();
+});
+
 it("discloses the Magenta weight license, attribution, output terms and import path before acquisition", async () => {
   const catalog = catalogWithMagenta(true);
   const profile = catalog.profiles![0];
@@ -414,6 +432,13 @@ it("downloads the shared title model without replacing a restored song profile",
   await waitFor(() => expect(ipc.invoke).toHaveBeenCalledWith("download_title_model", undefined));
   await within(dialog).findByText("Auswahl gespeichert");
   expect((screen.getByRole("combobox", { name: "Modelle" }) as HTMLSelectElement).value).toBe(profileKey(turbo));
+});
+
+it("keeps the local folder path out of the hardware summary", async () => {
+  mountControls();
+  const dialog = within(await open());
+  await dialog.findByRole("button", { name: "Empfohlene Iterationen übernehmen" });
+  expect(dialog.queryByText(catalogFixture.models_dir)).toBeNull();
 });
 
 it("only applies recommended iterations after an explicit click for the active model", async () => {
