@@ -4,6 +4,8 @@ Lokale Musikgenerierung als rahmenlose **Tauri-Desktop-App** für macOS, Windows
 
 **Herunterladen und öffnen.** Windows bietet zusätzlich zum portablen ZIP einen MSI-Installer. Der Startassistent lädt die benötigten Modelle und prüft die Hardware. Danach funktioniert die Musikgenerierung offline. ACE-Step läuft ohne separat installiertes Python oder Node.js. Für die optionale Stem-Separation unter Windows und Linux ist Python 3.12 erforderlich.
 
+Dieser Fork beinhaltet alle Funktionen des Hauptprojekts und wurde von mir um einen erweiterten MCP-Server / ChatGPT Pluginsupport erweitert.
+
 ## Projektstatus
 
 **Quellstand 0.3.1** · [Windows x64 mit ChatGPT-Integration](https://github.com/hologram75/music-generator-desktop/releases/tag/v0.3.1) · Upstream-Stable **fairydust**, veröffentlicht am 29. November 2026.
