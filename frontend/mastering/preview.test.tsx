@@ -1,15 +1,24 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { flashSong, renderFlash } from "../flash/test-support";
 import { setLang } from "../i18n.js";
 import type { Song } from "../types";
+import { McpStudioControls } from "../react/McpStudioControls";
+import { currentCyberSettings } from "../cybertek/settings";
+import { currentTheme } from "../desktop-theme";
 import { MasterDialog } from "./MasterDialog";
 import { defaultMasterOptions, type MasterTrackSettings, type SongMaster } from "./types";
 
 const mocks = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke, convertFileSrc: (path: string) => path, Channel: class {} }));
-vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+const handlers = new Map<string, (event: { payload: unknown }) => void>();
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: async (name: string, handler: (event: { payload: unknown }) => void) => {
+    handlers.set(name, handler);
+    return () => handlers.delete(name);
+  },
+}));
 
 const settings: MasterTrackSettings = {
   compressor: { threshold: 6, ratio: 1.5, attack_ms: 20, release_ms: 200 },
@@ -69,6 +78,20 @@ beforeEach(() => {
   localStorage.setItem("volume", "0.5");
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); });
+
+it("applies CyberTek preferences and waits for local playback of an MCP preview", async () => {
+  mocks.invoke.mockResolvedValue(passage());
+  renderFlash(<McpStudioControls />);
+  act(() => handlers.get("mcp-cybertek")!({ payload: { scene: "sea", palette: "neon" } }));
+  expect(currentTheme()).toBe("cybertek");
+  expect(currentCyberSettings()).toMatchObject({ scene: "sea", palette: "neon" });
+  const options = { ...defaultMasterOptions, spectral: "strong" };
+  act(() => handlers.get("mcp-master-preview")!({ payload: { id: "chosen", options } }));
+  expect(calls("preview_master")).toHaveLength(0);
+  fireEvent.click(await screen.findByRole("button", { name: "Ausschnitt vorhören" }));
+  await screen.findByRole("button", { name: "Vorhören beenden" });
+  expect(calls("preview_master")[0]).toMatchObject({ id: "chosen", options });
+});
 
 it("plays the version chosen while the passage was loading, at the player's volume", async () => {
   const { answer } = await preview(song());

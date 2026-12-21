@@ -32,7 +32,10 @@ it("registers all ChatGPT labels for every language", () => {
 
 it("requires a tunnel ID and key to enable and only sends changes on apply", async () => {
   view(); await screen.findByText(t("mcp_off"));
+  expect(input("chat_master_song").checked).toBe(false);
+  expect(input("chat_remove_master").checked).toBe(false);
   fireEvent.click(input("chat_enable")); fireEvent.click(input("chat_generate_music"));
+  fireEvent.click(input("chat_master_song"));
   expect(button("chat_apply").disabled).toBe(true);
   change("chat_key", key); change("chat_tunnel_id", "tunnel_short");
   expect(input("chat_key").type).toBe("password");
@@ -42,7 +45,7 @@ it("requires a tunnel ID and key to enable and only sends changes on apply", asy
   invoke.mockResolvedValue(running);
   fireEvent.click(button("chat_apply"));
   await screen.findByText(t("chat_running"));
-  expect(invoke).toHaveBeenLastCalledWith("chat_save", { config: { ...running.config, tools: ["get_context", "generate_music"] }, key });
+  expect(invoke).toHaveBeenLastCalledWith("chat_save", { config: { ...running.config, tools: ["get_context", "generate_music", "master_song"] }, key });
   expect(input("chat_key").value).toBe("");
   expect(onBusyChange.mock.calls).toEqual([[true], [false]]);
 });

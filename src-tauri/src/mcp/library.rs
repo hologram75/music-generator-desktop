@@ -51,12 +51,56 @@ fn require_folder(state: &AppState, id: &str) -> Result<()> {
     Ok(())
 }
 
+async fn studio_request<R: tauri::Runtime>(
+    name: &str,
+    args: Value,
+    state: &AppState,
+    app: &tauri::AppHandle<R>,
+) -> Result<Value> {
+    use tauri::Emitter;
+    if name == "set_cybertek" {
+        app.emit_to("main", "mcp-cybertek", args)
+            .map_err(|e| message(e.to_string()))?;
+        return Ok(json!({"requested":true}));
+    }
+    let id = string(&args, "id")?;
+    let options: crate::mastering::Options = if name == "preview_master" {
+        serde_json::from_value(args.clone())?
+    } else {
+        let mut options = crate::mastering::Options::default();
+        if let Some(preset) = args.get("preset") {
+            options.preset = serde_json::from_value(preset.clone())?;
+        }
+        options
+    };
+    if !options.valid() {
+        return Err(message("stem_parameters"));
+    }
+    let treatment = crate::mastering::song_tracks::proposals(state, id, options.preset).await?;
+    if name == "propose_master" {
+        return Ok(json!({"id":id,"preset":options.preset,"treatment":treatment}));
+    }
+    if treatment.is_none() {
+        return Err(message("master_tracks_missing"));
+    }
+    app.emit_to(
+        "main",
+        "mcp-master-preview",
+        json!({"id":id,"options":options}),
+    )
+    .map_err(|e| message(e.to_string()))?;
+    Ok(json!({"requested":true,"id":id}))
+}
+
 pub async fn call<R: tauri::Runtime>(
     name: &str,
     args: Value,
     state: Arc<AppState>,
     app: &tauri::AppHandle<R>,
 ) -> Option<Result<Value>> {
+    if matches!(name, "set_cybertek" | "propose_master" | "preview_master") {
+        return Some(studio_request(name, args, &state, app).await);
+    }
     if let Some(result) = versions::call(name, &args, &state).await {
         if result.is_ok() {
             state.changed(app);

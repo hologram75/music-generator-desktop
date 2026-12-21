@@ -3,6 +3,7 @@ import { useIsMutating } from "@tanstack/react-query";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
 import { confirm } from "@tauri-apps/plugin-dialog";
+import { McpStudioControls } from "./McpStudioControls";
 import { backend } from "../backend";
 import { desktopBranding } from "../build-branding";
 import { currentTitlebarDesign, subscribeTitlebarDesign } from "../titlebar-design";
@@ -32,6 +33,7 @@ export function DesktopFrame({ children }: { children: ReactNode }) {
   const value = useMemo(() => ({ closingAccepted, setStudioControls, registerFlush, setMixerDirty, leaveMixer }),
     [closingAccepted, registerFlush, setMixerDirty, leaveMixer]);
   return <DesktopContext.Provider value={value}>
+    <McpStudioControls />
     <WindowBar onClose={requestClose} studioControls={studioControls}/>
     <div className="glow" aria-hidden="true"/>
     {children}

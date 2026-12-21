@@ -5,7 +5,8 @@ import { Switch } from "../../Switch";
 import { useI18n } from "../i18n";
 
 const guide = "https://developers.openai.com/api/docs/guides/secure-mcp-tunnels";
-const tools = ["get_context", "list_models", "list_songs", "get_song", "generate_music", "update_song", "cancel_job"];
+const tools = ["get_context", "list_models", "list_songs", "get_song", "generate_music", "update_song", "cancel_job",
+  "set_cybertek", "propose_master", "preview_master", "master_song", "rerender_song", "select_song_version", "remove_master", "suggest_music_from_images"];
 type Config = { enabled: boolean; autoStart: boolean; reconnect: boolean; tunnelId: string; tools: string[] };
 type Status = {
   config: Config; hasKey: boolean; phase: "off" | "starting" | "running" | "retrying" | "error";

@@ -28,7 +28,7 @@ pub(crate) mod render;
 pub(crate) mod requests;
 pub(crate) mod resonance;
 pub(crate) mod separation;
-mod song_tracks;
+pub(crate) mod song_tracks;
 pub(crate) mod store;
 mod track_plan;
 mod track_settings;

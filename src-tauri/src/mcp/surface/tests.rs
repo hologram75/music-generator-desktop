@@ -12,10 +12,22 @@ fn definitions() -> BTreeMap<String, Value> {
 fn public_vocabulary_has_unique_tools_and_no_superseded_aliases() {
     let all = definitions();
     assert_eq!(tools().len(), all.len());
-    assert_eq!(all.len(), 25 + crate::mcp::operations::stems::NAMES.len());
+    assert_eq!(all.len(), 28 + crate::mcp::operations::stems::NAMES.len());
     for name in crate::mcp::operations::stems::NAMES {
         assert!(all.contains_key(*name), "{name}");
     }
+    let valid = |name: &str, args: Value| {
+        jsonschema::validator_for(&all[name]["inputSchema"])
+            .unwrap()
+            .is_valid(&args)
+    };
+    assert!(valid(
+        "set_cybertek",
+        json!({"scene":"sea","intensity":100})
+    ));
+    assert!(!valid("set_cybertek", json!({"intensity":101})));
+    assert!(valid("propose_master", json!({"id":"s","preset":"warm"})));
+    assert!(!valid("preview_master", json!({"id":"s","tracks":false})));
     for removed in [
         "get_status",
         "get_settings",

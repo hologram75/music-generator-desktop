@@ -32,8 +32,18 @@ Alle Personen mit Zugriff auf diese Verbindung teilen sich dieselben Rechte. Die
 | `generate_music` | Einen neuen Song oder Varianten eines vorhandenen Songs in die Warteschlange stellen |
 | `update_song` | Titel, Favoritenstatus oder Ordnerzuordnung ändern |
 | `cancel_job` | Einen Songauftrag abbrechen |
+| `suggest_music_from_images` | Aus ein bis fünf JPEGs direkt zwei Musikvorschläge erhalten |
+| `propose_master` | Kompressor- und EQ-Vorschläge je Spur lesen |
+| `preview_master` | A/B-Hörvergleich in der Desktop-App öffnen |
+| `master_song` | Song mastern und einen vorhandenen Master dieser Qualitätsstufe bei Erfolg ersetzen |
+| `select_song_version` | Fassung für Wiedergabe und Export auswählen |
+| `remove_master` | Den angegebenen Master dauerhaft löschen |
+| `rerender_song` | Flash-Song in anderer Qualität rendern, sofern die Plattform Flash unterstützt |
+| `set_cybertek` | CyberTek aktivieren und Darstellung speichern |
 
-Bei der Ersteinrichtung sind die vier Leserechte vorausgewählt. Für `update_song` und `cancel_job` muss der Client nach deiner Zustimmung `confirm: true` senden. Diese Angabe kommt vom Client. Gib diese Rechte nur frei, wenn du ihm vertraust.
+Bei der Ersteinrichtung sind die vier Leserechte vorausgewählt. Für `update_song`, `cancel_job`, `master_song`, `rerender_song`, `select_song_version`, `remove_master` und `set_cybertek` muss der Client nach deiner Zustimmung `confirm: true` senden. Diese Angabe kommt vom Client. Gib diese Rechte nur frei, wenn du ihm vertraust.
+
+Die neuen Rechte sind einzeln zuschaltbar. Der Tunnel liefert bei der Bildanalyse die Vorschläge direkt im Aufruf. Bilder und Antworten laufen dabei über OpenAI. Die Analyse benötigt das lokal eingerichtete Bildmodell. Der lokale MCP-Dienst liefert für dieselbe Analyse eine `operation_id`.
 
 Wende geänderte Rechte in Music Generator an und aktualisiere die Werkzeugliste in ChatGPT. Die App prüft die Freigabe bei jedem Aufruf. Auch eine veraltete Werkzeugliste in ChatGPT kann diese Prüfung nicht umgehen.
 
@@ -169,6 +179,8 @@ Es ist keine Node-/Python-Installation nötig. stdout enthält ausschließlich M
 | Kontext | `get_context` | Bereitschaft, Hardware, Einstellungen, Iterationsregeln, Queue und Ordner; über `sections` gezielt auswählbar |
 | Musik | `generate_music`, `retry_song` | Neue Songs, Varianten mit `source_song_id` und Wiederholungen in die bestehende Queue stellen |
 | Songstatus | `get_song` | Metadaten, Qualitätsstufen, Master und Ergebnis lesen; mit `wait_seconds` optional auf Abschluss warten |
+| Darstellung | `set_cybertek` | Aktiviert das Theme und speichert die übergebenen Werte |
+| Mastering-Vorschau | `propose_master`, `preview_master` | EQ und Kompression vorschlagen und den Hörvergleich am Rechner öffnen |
 | Qualität und Mastering | `rerender_song`, `master_song`, `select_song_version`, `remove_master` | Fertige Flash-Songs in einer anderen Stufe neu rechnen, fertige Songs mastern, die aktive Fassung wählen; einen Master nur nach Bestätigung entfernen. [Ablauf](#song-hochrechnen-und-mastern) |
 | Abbruch/Löschen | `cancel_job`, `delete_song` | Einen Song, eine Neuberechnung, einen Master oder einen Hintergrundauftrag abbrechen; fertige Songs nur nach Bestätigung durch den Menschen (Elicitation) oder mit `confirm: true` löschen |
 | Bibliothek | `list_songs`, `update_song` | Suche, Favoriten, Status-/Gruppen-/Ordnerfilter, Titel und Ordnerzuordnung |
@@ -267,6 +279,13 @@ Sprache, Tempo, Tonart, Taktart und die übrigen Optionen von Flash gehören in 
    ```
 
    `format` gilt nur für diesen Export und ändert die Studio-Voreinstellung nicht. Mögliche Werte sind `wav`, `mp3_128`, `mp3` (192 kbit/s), `mp3_320`, `aac`, `ogg` und `original`. `get_context` mit `{"sections":["settings"]}` liefert in `export_formats` die Formate, für die auf diesem Rechner ein Encoder vorhanden ist. Ohne `format` gilt die gespeicherte Voreinstellung. Wie in der Oberfläche bedeutet dabei die Voreinstellung `wav`, dass die erzeugte Datei unverändert exportiert wird; das Ziel braucht dann deren Endung, also beispielsweise `.mp3` für eine importierte MP3-Datei.
+
+## CyberTek und A/B-Vorschau
+
+- `set_cybertek` mit `{"scene":"sea","palette":"neon","motion":"calm","sceneRotation":"off"}` aktiviert das Klangmeer. Weitere Einstellungen umfassen Figur, automatischen Wechsel, Effekte, Intensität und Transparenz. Die gültigen Werte stehen in `tools/list`. Im ChatGPT-Tunnel nach Zustimmung zusätzlich `"confirm":true` übergeben.
+- `propose_master` mit `{"id":"SONG_ID","preset":"warm"}` liefert die Vorschläge in `treatment`. Bei `null` fehlen gespeicherte Mastering-Spuren.
+- `preview_master` mit `{"id":"SONG_ID","tracks":true,"preset":"warm","spectral":"strong"}` öffnet den Hörvergleich. Die Wiedergabe startest du am Rechner. Der starke Spektralfilter aktiviert bei getrenntem Gesang auch den De-Esser. Optional kannst du eigene `treatment`-Werte wie bei `master_song` übergeben.
+- Bei Darstellung und Hörvergleich bestätigt `requested: true`, dass die App das Ereignis an das Hauptfenster gesendet hat. Für beide Funktionen muss das Studio geöffnet sein.
 
 ## Song hochrechnen und mastern
 

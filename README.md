@@ -8,7 +8,7 @@ Dieser Fork beinhaltet alle Funktionen des Hauptprojekts und wurde von mir um ei
 
 ## Projektstatus
 
-**Quellstand 0.5.1** · [Versionshinweise zum Fork](docs/release-0.5.1.md) · Upstream-Stable **CyberTek 0.5.0**.
+**Quellstand 0.5.2** · [Versionshinweise zum Fork](docs/release-0.5.2.md) · Upstream-Stable **CyberTek 0.5.0**.
 
 [Stable-Downloads](https://github.com/rabbitfiremediacreation/music-generator-desktop/releases/tag/v0.5.0) · [Versionshinweise](https://rabbitfiremediacreation.github.io/music-generator-desktop/de/releases/0-5-0/) · [Interaktiver Studio-Rundgang](https://rabbitfiremediacreation.github.io/music-generator-desktop/de/#features)
 
