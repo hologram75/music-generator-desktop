@@ -84,6 +84,11 @@ pub struct GenerationCapabilities {
     pub reference_audio: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub yue2_options: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub flash_options: bool,
+    /// Flash through the publisher's service, which also offers retakes and transposition.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub flash_service: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_seed: Option<u32>,
     #[serde(default, skip_serializing_if = "OutputKind::is_audio")]
@@ -112,6 +117,8 @@ impl GenerationCapabilities {
             analysis: true,
             reference_audio: false,
             yue2_options: false,
+            flash_options: false,
+            flash_service: false,
             max_seed: None,
             output_kind: OutputKind::Audio,
             bars: None,
@@ -179,15 +186,20 @@ pub struct NativeRuntime {
 
 impl NativeRuntime {
     pub(crate) fn resources(&self, bundled: &Path, data_root: &Path) -> PathBuf {
-        let executable = self
-            .packaged_executable
-            .as_ref()
-            .map_or_else(|| self.executable(Path::new("")), PathBuf::from);
-        crate::engine_packages::resources_for(bundled, data_root, &executable)
+        crate::engine_packages::resources_for(bundled, data_root, &self.packaged_entry())
     }
 
-    pub(crate) fn packaged_plugin(&self, resources: &Path) -> Option<PathBuf> {
-        let path = resources.join(self.packaged_executable.as_ref()?);
+    /// Runner path inside an engine package, with the Windows suffix.
+    pub(crate) fn packaged_entry(&self) -> PathBuf {
+        self.packaged_executable.as_ref().map_or_else(
+            || self.executable(Path::new("")),
+            |path| format!("{path}{}", std::env::consts::EXE_SUFFIX).into(),
+        )
+    }
+
+    pub(crate) fn packaged_runner(&self, resources: &Path) -> Option<PathBuf> {
+        self.packaged_executable.as_ref()?;
+        let path = resources.join(self.packaged_entry());
         path.is_file().then_some(path)
     }
 
@@ -206,7 +218,7 @@ impl NativeRuntime {
 
     fn files_ready(&self, resources: &Path) -> bool {
         if self.packaged_executable.is_some() && crate::engine_packages::managed() {
-            return self.packaged_plugin(resources).is_some();
+            return self.packaged_runner(resources).is_some();
         }
         self.executable(resources).is_file()
             && self
@@ -216,7 +228,7 @@ impl NativeRuntime {
     }
 
     fn interpreter_ready(&self, resources: &Path, data_root: &Path) -> bool {
-        if self.packaged_plugin(resources).is_some() {
+        if self.packaged_runner(resources).is_some() {
             return true;
         }
         let Some(executable) = self.interpreter(data_root) else {
@@ -235,11 +247,14 @@ impl NativeRuntime {
             })
     }
 
+    /// Terminal command for a development checkout. The setup script supports only macOS.
     pub fn install_command(&self, resources: &Path, data_root: &Path) -> Option<String> {
         fn quote(path: &Path) -> String {
             format!("'{}'", path.to_string_lossy().replace('\'', "'\\''"))
         }
-        if self.packaged_executable.is_some() && crate::engine_packages::managed() {
+        if !cfg!(target_os = "macos")
+            || (self.packaged_executable.is_some() && crate::engine_packages::managed())
+        {
             return None;
         }
         let setup = resources.join(self.installer.as_ref()?);
@@ -290,13 +305,24 @@ pub struct ProviderProfile {
     pub acquisition: Acquisition,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub expert_only: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub experimental: bool,
 }
 
 impl ProviderProfile {
     pub(crate) fn engine_installed(&self, bundled: &Path, data_root: &Path) -> bool {
+        if self.capabilities.flash_service {
+            return crate::flash::runtime::installed(data_root);
+        }
         let resources = self.runtime.resources(bundled, data_root);
         self.runtime.files_ready(&resources)
             && self.runtime.interpreter_ready(&resources, data_root)
+    }
+
+    /// Whether the engine runs this profile but is older than the one this app was built with.
+    pub(crate) fn engine_update_available(&self, bundled: &Path, data_root: &Path) -> bool {
+        self.engine_installed(bundled, data_root)
+            && crate::engine_packages::update_available(data_root, &self.runtime.packaged_entry())
     }
 
     pub(super) fn ensure_released(&self) -> Result<()> {
@@ -306,9 +332,16 @@ impl ProviderProfile {
         Ok(())
     }
 
+    /// The tested target this hardware runs. For the publisher's Flash service, a system without a
+    /// runtime release reports that reason instead, such as Windows while it is withheld (#502).
     pub fn platform(&self, hardware: &Hardware) -> Result<&TestedPlatform> {
         let targets = self.platforms.iter().chain(&self.evaluation_platforms);
-        super::platform::matching(targets, hardware, !self.evaluation_platforms.is_empty())
+        let platform =
+            super::platform::matching(targets, hardware, !self.evaluation_platforms.is_empty());
+        if platform.is_err() && self.capabilities.flash_service {
+            crate::flash::runtime::ensure_offered()?;
+        }
+        platform
     }
 
     pub fn ensure_runtime(
@@ -319,6 +352,12 @@ impl ProviderProfile {
     ) -> Result<()> {
         self.ensure_released()?;
         self.platform(hardware)?;
+        crate::flash::consent::ensure(&self.selection.provider, data_root)?;
+        if self.capabilities.flash_service {
+            return crate::flash::runtime::installed(data_root)
+                .then_some(())
+                .ok_or_else(|| message("engine_install_required"));
+        }
         let resources = self.runtime.resources(resources, data_root);
         if !self.runtime.files_ready(&resources) {
             if !self.evaluation_platforms.is_empty() {

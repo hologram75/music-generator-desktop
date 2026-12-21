@@ -1,4 +1,6 @@
-use super::{elicitation::Interaction, library, native_tasks, operations, surface};
+use super::{
+    elicitation::Interaction, explanation::explanation, library, native_tasks, operations, surface,
+};
 use crate::{error, state::AppState};
 use rmcp::{model::*, ErrorData};
 use serde_json::{json, Value};
@@ -138,7 +140,7 @@ impl<R: Runtime> MusicServer<R> {
 fn tool_result(outcome: error::Result<Value>) -> CallToolResult {
     match outcome {
         Ok(value) => CallToolResult::structured(json!({"result": value})),
-        Err(error) => CallToolResult::error(vec![ContentBlock::text(error.to_string())]),
+        Err(error) => CallToolResult::error(vec![ContentBlock::text(explanation(&error))]),
     }
 }
 

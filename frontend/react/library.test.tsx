@@ -5,11 +5,12 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Library } from "./library/Library";
 import { I18nProvider } from "./i18n";
-import { createAppQueryClient } from "./data";
+import { createAppQueryClient, queryKeys } from "./data";
 import { Player, PlayerProvider } from "./player";
 import { GenerationAdmissionProvider } from "./generation/admission";
 import { setLang, t } from "../i18n.js";
-import type { ModelSelection, Song } from "../types";
+import { flashSong } from "../flash/test-support";
+import type { JobProgress, ModelSelection, Queue, Song } from "../types";
 const mocks = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke, convertFileSrc:(path:string, scheme = "asset")=>`${scheme}:${path}` }));
 const waveform={loadBlob:vi.fn(),play:vi.fn(),pause:vi.fn(),playPause:vi.fn(),destroy:vi.fn(),on:vi.fn(),setVolume:vi.fn(),getDuration:()=>10,getCurrentTime:()=>0};
@@ -69,6 +70,12 @@ async function openActions(name = "A song A") {
   const row = within(await screen.findByRole("article", { name }));
   fireEvent.click(row.getByRole("button", { name: t("song_actions") }));
   return within(screen.getByRole("menu", { name: t("song_actions") }));
+}
+
+async function openUsage(name = "A song A") {
+  const label = t("song_usage_terms");
+  fireEvent.click((await openActions(name)).getByRole("menuitem", { name: label }));
+  return within(screen.getByRole("dialog", { name: label }));
 }
 
 it("counts cancelled library entries in both the heading and the All filter", async () => {
@@ -132,7 +139,10 @@ it("offers continuation for finished WAVs unless the known duration or format ru
     ["legacy WAV", { result_meta: { output_format: "wav" } }, true],
     ["limit", { result_meta: { duration: 599, duration_source: "wav" } }, true],
     ["too long", { result_meta: { duration: 599.01, duration_source: "wav" } }, false],
-    ["high precision", { params: { ace: { output_format: "wav24" } } }, false],
+    ["24 bit", { params: { ace: { output_format: "wav24" } } }, true],
+    ["measured 24 bit", { result_meta: { audio_format: { container: "wav", encoding: "pcm", channels: 2, sample_rate_hz: 48000, bits_per_sample: 24 } } }, true],
+    ["32 bit", { params: { ace: { output_format: "wav32" } } }, false],
+    ["measured 32 bit", { result_meta: { audio_format: { container: "wav", encoding: "pcm", channels: 2, sample_rate_hz: 48000, bits_per_sample: 32 } } }, false],
     ["mono", { result_meta: { audio_format: { container: "wav", encoding: "pcm", channels: 1, sample_rate_hz: 48000, bits_per_sample: 16 } } }, false],
     ["compressed", { path: "/songs/take.mp3" }, false],
     ["missing", { audio_missing: true }, false],
@@ -180,7 +190,12 @@ it("shows the model license and the song's own usage badge before and after sele
   expect(row.queryByText(/Individual creators may release/)).toBeNull();
   fireEvent.click(badges().getByText("Individual creators may sell"));
   expect(row.getByRole("button", { name: "A song A" }).getAttribute("aria-expanded")).toBe("true");
-  expect(row.getByText(/Individual creators may release/)).toBeTruthy();
+  expect(row.queryByText(/Individual creators may release/)).toBeNull();
+  const usage = await openUsage();
+  expect(usage.getByText(/Individual creators may release/)).toBeTruthy();
+  fireEvent.click(usage.getByRole("button", { name: "Close" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(row.getByRole("button", { name: "A song A" }).getAttribute("aria-expanded")).toBe("true");
   expect(badges().getByText("CC-BY-NC-4.0")).toBeTruthy();
   expect(badges().getByText("Individual creators may sell")).toBeTruthy();
 });
@@ -317,7 +332,7 @@ it("opens the song and ZIP format dropdowns and exports the chosen format", asyn
     name: "AAC · 192 kbit/s", description: "Model and usage metadata unavailable in AAC",
   })).toBeTruthy();
   expect(within(songMenu).getByRole("menuitem", {
-    name: "Original file", description: "Keeps existing file tags. Some originals lack model metadata.",
+    name: "Without conversion", description: "Keeps existing file tags. Some files lack model metadata.",
   })).toBeTruthy();
   expect(document.activeElement).toBe(first);
   fireEvent.keyDown(first, { key: "ArrowDown" });
@@ -353,13 +368,14 @@ it("shows MuLaCover terms and the open reference rights before saving the select
   const badges = within(await screen.findByRole("group", { name: "Usage terms" }));
   expect(badges.getByText("Noncommercial use")).toBeTruthy();
   expect(badges.getByText("Check reference rights")).toBeTruthy();
-  await openDetails();
+  const usage = await openUsage();
   const song = await screen.findByRole("article", { name: "A song A" });
   expect(within(song).getByText(/Noncommercial use/)).toBeTruthy();
-  expect(within(song).getByText(terms)).toBeTruthy();
-  expect(within(song).getByText(reference)).toBeTruthy();
+  expect(usage.getByText(terms)).toBeTruthy();
+  expect(usage.getByText(reference)).toBeTruthy();
   view.switchModel({ provider: "audiocraft", synthesis: "musicgen-small", language: "" });
-  expect(within(song).getByText(terms)).toBeTruthy();
+  expect(usage.getByText(terms)).toBeTruthy();
+  fireEvent.click(usage.getByRole("button", { name: "Close" }));
 
   const download = within(song).getByRole("button", { name: "Download" });
   fireEvent.click(download);
@@ -381,16 +397,16 @@ it("shows uncertainty for unknown models and separates AudioCraft's weights from
     { ...songs[0], id: "unlisted", title: "Unlisted profile", params: { model_selection: { provider: "audiocraft", synthesis: "unknown", language: "" } } },
   ];
   mount(false, songs[0].params.model_selection);
-  await openDetails();
-  const audioCraft = await screen.findByRole("article", { name: "A song A" });
-  expect(within(audioCraft).getByText("The weights license applies to the weights. Rights to the generated music must be assessed separately.")).toBeTruthy();
-  expect(within(audioCraft).queryByText(/Noncommercial use/)).toBeNull();
-  await openDetails("Older recording A");
-  const older = screen.getByRole("article", { name: "Older recording A" });
-  expect(within(older).getByText(/The original model is not known/)).toBeTruthy();
-  expect(within(older).getByText(/Check whether your permission covers the intended use/)).toBeTruthy();
-  await openDetails("Unlisted profile A");
-  expect(within(screen.getByRole("article", { name: "Unlisted profile A" })).getByText(/terms for this recording's saved model version are unclear/)).toBeTruthy();
+  const audioCraft = await openUsage();
+  expect(audioCraft.getByText("The weights license applies to the weights. Rights to the generated music must be assessed separately.")).toBeTruthy();
+  expect(audioCraft.queryByText(/Noncommercial use/)).toBeNull();
+  fireEvent.click(audioCraft.getByRole("button", { name: "Close" }));
+  const older = await openUsage("Older recording A");
+  expect(older.getByText(/The original model is not known/)).toBeTruthy();
+  expect(older.getByText(/Check whether your permission covers the intended use/)).toBeTruthy();
+  fireEvent.click(older.getByRole("button", { name: "Close" }));
+  const unlisted = await openUsage("Unlisted profile A");
+  expect(unlisted.getByText(/terms for this recording's saved model version are unclear/)).toBeTruthy();
 });
 
 it("uses the saved terms and their sources in the library and export after changing models", async () => {
@@ -403,10 +419,12 @@ it("uses the saved terms and their sources in the library and export after chang
   const badges = within(await screen.findByRole("group", { name: "Nutzungsbedingungen" }));
   expect(badges.getByText("Gespeicherte Songbedingungen")).toBeTruthy();
   expect(badges.queryByText("CC BY-NC 4.0")).toBeNull();
-  await openDetails();
+  const usage = await openUsage();
   const song = await screen.findByRole("article", { name: "A song A" });
   view.switchModel({ provider: "mulacover", synthesis: "mulacover-noncommercial", language: "" });
-  expect(within(song).getByText("Archivierte Bedingungen für den Song")).toBeTruthy();
+  expect(usage.getByText("Archivierte Bedingungen für den Song")).toBeTruthy();
+  expect(usage.getByRole("link", { name: "Quelle" }).getAttribute("href")).toBe("https://example.org/model-terms");
+  fireEvent.click(usage.getByRole("button", { name: t("desktop_close") }));
   fireEvent.click(within(song).getByRole("button", { name: "Download" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "WAV" }));
   const dialog = screen.getByRole("dialog", { name: "Audio exportieren" });
@@ -417,11 +435,10 @@ it("uses the saved terms and their sources in the library and export after chang
 it("keeps publication and monetization open for a local ACE-Step checkpoint", async () => {
   songs[0].params = { model_selection: { provider: "ace-step", synthesis: "acestep-v15-base-BF16.gguf", language: "1.7B" } };
   mount();
-  await openDetails();
-  const song = await screen.findByRole("article", { name: "A song A" });
-  expect(within(song).getByText(/Publication and monetization rights for this local checkpoint are unclear/)).toBeTruthy();
-  expect(within(song).getByText(/check originality, disclose AI involvement and obtain permission/)).toBeTruthy();
-  expect(within(song).getAllByRole("link", { name: /^Source/, hidden: true }).some(link => link.getAttribute("href")?.endsWith("/discussions/1256"))).toBe(true);
+  const usage = await openUsage();
+  expect(usage.getByText(/Publication and monetization rights for this local checkpoint are unclear/)).toBeTruthy();
+  expect(usage.getByText(/check originality, disclose AI involvement and obtain permission/)).toBeTruthy();
+  expect(usage.getAllByRole("link", { name: /^Source/ }).some(link => link.getAttribute("href")?.endsWith("/discussions/1256"))).toBe(true);
 });
 
 it("navigates both ways and resets the page when search, folder or favorites changes", { timeout: 15_000 }, async () => {
@@ -763,4 +780,47 @@ it("shows the supplied lyrics for a YuE2 song", async () => {
   await openDetails();
   fireEvent.click(screen.getByRole("button", { name: "Lyrics" }));
   expect(screen.getByText(/I hear the ocean roar/)).toBeTruthy();
+});
+
+it("links ACE Music in the row of a Flash song without opening it", async () => {
+  songs[0] = flashSong({ title: "A song" });
+  mount();
+  const link = await screen.findByRole("link", { name: "ACE Music" });
+  expect(link.getAttribute("href")).toBe("https://acemusic.ai");
+  expect(link.closest("details, [hidden]")).toBeNull();
+  expect(link.parentElement!.textContent).toBe("ACE Music v1 Flash · MLX 4-bit");
+});
+
+it("shows one quality progress bar in the library and keeps it out of dialogs", async () => {
+  songs[0] = flashSong({ title: "A song", renditions: [{ id: "ultra", steps: 100, status: "running" }] });
+  const client = mount();
+  await screen.findByRole("article", { name: "A song A" });
+  const progress: JobProgress = { job_id: "ultra", sequence: 1, overall_percent: 36, phase: "dit", step: 36, total_steps: 100, elapsed_seconds: 7 };
+  act(() => client.setQueryData<Queue>(queryKeys.queue, {
+    running: [{ id: "ultra", kind: "quality", caption: "A song", message: null }], progress, queued: 0, active: true, library: { count: 1, bytes: 1024 },
+  }));
+  await waitFor(() => expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("36"));
+  act(() => client.setQueryData(queryKeys.progress, { ultra: { ...progress, sequence: 2, overall_percent: 42 } }));
+  await waitFor(() => expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("42"));
+  const usage = await openUsage();
+  expect(usage.queryByRole("progressbar")).toBeNull();
+  fireEvent.click(usage.getByRole("button", { name: "Close" }));
+  fireEvent.click(screen.getByRole("button", { name: "Download" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "WAV" }));
+  expect(within(screen.getByRole("dialog", { name: "Export audio" })).queryByRole("progressbar")).toBeNull();
+});
+
+it("starts a Flash variant as a new song instead of repeating the retake", async () => {
+  songs[0] = flashSong({ title: "A song", params: { ...flashSong().params, flash: { bpm: 90, retake: { song_id: "older", seconds: 4 } } } });
+  const original = mocks.invoke.getMockImplementation()!;
+  mocks.invoke.mockImplementation((name, args) => {
+    if (name === "generation_policy") return Promise.resolve({ backend: "gpu", cpu_iteration_behavior: "ask" });
+    if (name === "generate") return Promise.resolve({ ids: ["new"] });
+    return original(name, args);
+  });
+  mount();
+  fireEvent.click((await openActions()).getByRole("menuitem", { name: "Another variant (new seed)" }));
+  await waitFor(() => expect(mocks.invoke).toHaveBeenCalledWith("generate", { request: expect.objectContaining({
+    instrumental: true, seed: -1, variants: 1, flash: { bpm: 90 },
+  }) }));
 });

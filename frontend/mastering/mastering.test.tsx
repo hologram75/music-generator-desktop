@@ -1,0 +1,160 @@
+// @vitest-environment happy-dom
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { flashSong, renderFlash } from "../flash/test-support";
+import { setLang } from "../i18n.js";
+import { queryKeys } from "../react/data";
+import type { Song } from "../types";
+import { MasterDialog } from "./MasterDialog";
+import { playsMaster, songVersions } from "./playback";
+import { canMaster } from "./song";
+import { defaultMasterOptions, type MasterOptions, type SongMaster } from "./types";
+
+const mocks = vi.hoisted(() => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke, convertFileSrc: (path: string) => path, Channel: class {} }));
+vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+
+const song = (patch: Partial<Song> = {}) => flashSong({ lyrics: "[Verse]\nText", params: {}, ...patch });
+const master = (patch: Partial<SongMaster> = {}, options: MasterOptions = defaultMasterOptions): SongMaster => ({
+  id: "master", options, status: "done", error: null, finished_at: "2026-12-20T10:00:00Z",
+  result: { options, way: "tracks", loudness_before: -18, loudness_after: -14 }, ...patch,
+});
+const withModel = (status: string) => mocks.invoke.mockImplementation(async (command: string) =>
+  command === "stem_models" ? { models: [{ id: "htdemucs", status }] } : song());
+const calls = (command: string) => mocks.invoke.mock.calls.filter(([name]) => name === command).map(([, args]) => args);
+const open = async (shown: Song, onModels = vi.fn()) => {
+  const view = renderFlash(<MasterDialog song={shown} onClose={vi.fn()} onModels={onModels} />);
+  await screen.findByRole("radio", { name: "Getrennte Spuren" });
+  return view;
+};
+const announced = () => screen.getAllByRole("status").map(status => status.textContent);
+const radio = (name: string) => screen.getByRole<HTMLInputElement>("radio", { name });
+
+beforeEach(() => { setLang("de"); mocks.invoke.mockReset(); withModel("ready"); });
+afterEach(cleanup);
+
+it("masters with the chosen preset, filter and mix of the separated tracks", async () => {
+  await open(song());
+  expect(radio("Ausgewogen").checked && radio("Sanft").checked && radio("Getrennte Spuren").checked).toBe(true);
+  fireEvent.click(radio("Warm"));
+  fireEvent.click(radio("Stark"));
+  fireEvent.click(radio("Soft-Clip"));
+  expect(screen.getByText(/Rundet kurze Spitzen ab/)).toBeTruthy();
+  expect(radio("Preset").checked).toBe(true);
+  fireEvent.click(radio("Laut −9 LUFS"));
+  expect(screen.getByText(/Zielt auf diesen Wert, auf ±0,5 LU genau/)).toBeTruthy();
+  expect(screen.getByText(/bestimmt der Maximizer nur, wie die Spitzen/)).toBeTruthy();
+  expect(screen.queryByText(/Rundet kurze Spitzen ab/)).toBeNull();
+  expect(screen.queryByText(/Richtwert der App/)).toBeNull();
+  fireEvent.click(radio("Apple Music −16 LUFS"));
+  expect(screen.getByText(/Richtwert der App für Apple Music/)).toBeTruthy();
+  fireEvent.click(radio("Laut −9 LUFS"));
+  fireEvent.click(screen.getByText("Mix anpassen"));
+  const vocals = screen.getByRole<HTMLInputElement>("slider", { name: /Gesang/ });
+  fireEvent.change(vocals, { target: { value: "1.5" } });
+  expect(vocals.getAttribute("aria-valuetext")).toBe("+1,5 dB");
+  fireEvent.click(screen.getByRole("button", { name: "Mastern" }));
+  await waitFor(() => expect(calls("master_song")).toEqual([
+    { id: "song", options: { preset: "warm", spectral: "strong", maximizer: "clip", loudness: "loud", tracks: true, mix: { vocals: 1.5, drums: 0, bass: 0, other: 0 } } },
+  ]));
+});
+
+it("works on the stereo mix when the listener prefers it", async () => {
+  await open(song());
+  fireEvent.click(radio("Stereosumme"));
+  expect(screen.queryByText("Mix anpassen")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Mastern" }));
+  await waitFor(() => expect(calls("master_song")[0]).toMatchObject({ options: { tracks: false } }));
+});
+
+it("explains a missing separation model and leads to the models", async () => {
+  withModel("missing");
+  const onModels = vi.fn();
+  await open(song(), onModels);
+  expect(radio("Getrennte Spuren").disabled && radio("Stereosumme").checked).toBe(true);
+  expect(screen.getByText(/fehlt das Trennmodell HTDemucs/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Trennmodelle verwalten" }));
+  expect(onModels).toHaveBeenCalledOnce();
+});
+
+it.each([
+  ["stem_engine_missing", /Installiere die Laufzeit für Quelltrennung/],
+  ["stem_model_missing", /Installiere die angeforderte Modellrevision/],
+  ["master_running", /Dieser Song wird gerade gemastert/],
+])("explains %s when the start was refused while the dialog was open", async (code, text) => {
+  mocks.invoke.mockImplementation(async (command: string) => {
+    if (command === "master_song") throw code;
+    return { models: [{ id: "htdemucs", status: "ready" }] };
+  });
+  await open(song());
+  fireEvent.click(screen.getByRole("button", { name: "Mastern" }));
+  expect((await screen.findByRole("alert")).textContent).toMatch(text);
+});
+
+it("offers no vocals for an instrumental", async () => {
+  await open(song({ lyrics: "[Instrumental]" }));
+  fireEvent.click(screen.getByText("Mix anpassen"));
+  expect(screen.getAllByRole("slider").length).toBe(3);
+});
+
+it("opens an existing master with its values and can switch to the original or remove it", async () => {
+  const options: MasterOptions = { preset: "clear", spectral: "off", maximizer: "bands", loudness: "apple", tracks: false, mix: defaultMasterOptions.mix };
+  await open(song({ master_active: true, master: master({}, options) }));
+  expect(radio("Klar").checked && radio("Mehrband").checked && radio("Apple Music −16 LUFS").checked).toBe(true);
+  expect(radio("Stereosumme").checked && radio("Master").checked).toBe(true);
+  expect(screen.getByRole("button", { name: "Neu mastern" })).toBeTruthy();
+  expect(screen.getByText(/Maximizer: Mehrband · Lautheit: Apple Music −16 LUFS/)).toBeTruthy();
+  fireEvent.click(radio("Original"));
+  await waitFor(() => expect(calls("select_master")).toEqual([{ id: "song", master: false }]));
+  fireEvent.click(screen.getByRole("button", { name: "Master entfernen" }));
+  await waitFor(() => expect(calls("remove_master")).toEqual([{ id: "song", master: "master" }]));
+});
+
+it.each([
+  [{ reach: "reached", audible: false }, []],
+  [{ reach: "reached", audible: true }, [/hörbar verzerren oder pumpen/]],
+  [{ reach: "missed", audible: false }, [/^⚠ Das Lautheitsziel wurde nicht erreicht\.$/]],
+  [{ reach: "capped", audible: true }, [/über 12 dB/, /hörbar verzerren oder pumpen/]],
+] as const)("reports peak and limiting of a loud master and warns about %o", async (verdict, warnings) => {
+  const options: MasterOptions = { ...defaultMasterOptions, maximizer: "clip", loudness: "loud" };
+  const result = { options, way: "stereo" as const, loudness_before: -13.8, loudness_after: -9, true_peak: -2.3, limiting: 9.4, deepest: 16, ...verdict };
+  await open(song({ master_active: true, master: master({ result }, options) }));
+  expect(screen.getByText(/-13,8 → -9,0 LUFS · -2,3 dBTP · Begrenzung ≈ 9,4 dB, einzelne Spitzen ≈ 16,0 dB/)).toBeTruthy();
+  const shown = screen.queryAllByText(/^⚠/).map(warning => warning.textContent);
+  expect(shown).toHaveLength(warnings.length);
+  warnings.forEach((warning, index) => expect(shown[index]).toMatch(warning));
+});
+
+it("shows the running step, cancels it and explains a failure", async () => {
+  const view = await open(song({ master: master({ status: "separating", result: null }) }));
+  expect(announced()).toContain("Spuren werden getrennt");
+  expect(screen.getByRole("progressbar").hasAttribute("value")).toBe(false);
+  expect(radio("Warm").closest("fieldset")!.disabled).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Abbrechen" }));
+  await waitFor(() => expect(calls("cancel_master")).toEqual([{ id: "master" }]));
+  view.update(<MasterDialog song={song({ master: master({ status: "error", error: "master_format", result: null }) })} onClose={vi.fn()} />);
+  expect(screen.getByRole("alert").textContent).toMatch(/bleibt, wie er war.*lässt sich nicht mastern/);
+});
+
+it("shows how far the rendering is and announces only the step", async () => {
+  const running = song({ master: master({ status: "rendering", result: null }) });
+  const { client } = await open(running);
+  act(() => { client.setQueryData(queryKeys.progress, { master: { job_id: "master", overall_percent: 72 } }); });
+  await waitFor(() => expect(screen.getByRole("progressbar").getAttribute("value")).toBe("72"));
+  expect(announced()).toContain("Master wird gerechnet");
+});
+
+it("plays the master only when there is one and matches the louder version", () => {
+  expect(playsMaster(song({ master_active: true }))).toBe(false);
+  const mastered = song({ master_active: true, master: master() });
+  expect(playsMaster(mastered)).toBe(true);
+  expect(songVersions(mastered).map(version => version.master)).toEqual([true, false]);
+  expect(songVersions(mastered)[0].level).toBeCloseTo(10 ** (-4 / 20));
+  expect(songVersions({ ...mastered, master_active: false })[0].level).toBe(1);
+  expect(songVersions(song())).toMatchObject([{ master: false, level: 1 }]);
+});
+
+it("offers mastering for every finished recording", () => {
+  expect(canMaster(song({ engine: "minimax" }))).toBe(true);
+  for (const patch of [{ status: "running" }, { output_kind: "midi" }, { audio_missing: true }] as const) expect(canMaster(song(patch))).toBe(false);
+});

@@ -4,6 +4,8 @@ Der optionale MCP-Server steuert die **laufende Desktop-App**. Er verwendet dies
 
 Unter **Einstellungen → MCP & Integrationen** gibt es zwei unabhängige Zugänge. Beide sind anfangs ausgeschaltet. Für [lokale Clients](#lokalen-mcp-dienst-aktivieren) kannst du den MCP-Dienst auf dem Rechner oder im LAN aktivieren. Für ChatGPT genügt der folgende Tunnel. Die vollständige Werkzeugliste weiter unten gilt für den lokalen Dienst.
 
+Auch ACE Music v1 Flash lässt sich [über MCP steuern](#ace-music-v1-flash). Modell von [ACE Music](https://acemusic.ai).
+
 ## ChatGPT verbinden
 
 Die App startet den [OpenAI Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels) über eine ausgehende HTTPS-Verbindung. Der Tunnel-Client reicht Aufrufe an einen eigenen, nur auf diesem Rechner erreichbaren Endpunkt weiter. Du brauchst weder eine Routerfreigabe noch ein LAN-Zertifikat. Lass den Rechner und die App während der Nutzung eingeschaltet.
@@ -160,14 +162,15 @@ Es ist keine Node-/Python-Installation nötig. stdout enthält ausschließlich M
 
 ## Werkzeuge
 
-`tools/list` ist die verbindliche Beschreibung aller Argumente, Grenzen und Auswirkungen. Unbekannte Felder, falsche Typen und Werte außerhalb der erlaubten Bereiche werden vor der Ausführung zurückgewiesen. Erfolgreiche Ergebnisse stehen in `structuredContent.result` und zusätzlich als Text für ältere Clients. Fachliche Fehler verwenden MCP `isError: true`.
+`tools/list` ist die verbindliche Beschreibung aller Argumente und Auswirkungen und nennt die meisten Grenzen. Unbekannte Felder, falsche Typen und Werte außerhalb der erlaubten Bereiche werden vor der Ausführung zurückgewiesen. Erfolgreiche Ergebnisse stehen in `structuredContent.result` und zusätzlich als Text für ältere Clients. Fachliche Fehler verwenden MCP `isError: true`.
 
 | Bereich | Werkzeuge | Verhalten |
 | --- | --- | --- |
 | Kontext | `get_context` | Bereitschaft, Hardware, Einstellungen, Iterationsregeln, Queue und Ordner; über `sections` gezielt auswählbar |
 | Musik | `generate_music`, `retry_song` | Neue Songs, Varianten mit `source_song_id` und Wiederholungen in die bestehende Queue stellen |
-| Songstatus | `get_song` | Metadaten und Ergebnis lesen; mit `wait_seconds` optional auf Abschluss warten |
-| Abbruch/Löschen | `cancel_job`, `delete_song` | Einen Song-/Hintergrundauftrag abbrechen; fertige Songs nur nach Bestätigung durch den Menschen (Elicitation) oder mit `confirm: true` löschen |
+| Songstatus | `get_song` | Metadaten, Qualitätsstufen, Master und Ergebnis lesen; mit `wait_seconds` optional auf Abschluss warten |
+| Qualität und Mastering | `rerender_song`, `master_song`, `select_song_version`, `remove_master` | Fertige Flash-Songs in einer anderen Stufe neu rechnen, fertige Songs mastern, die aktive Fassung wählen; einen Master nur nach Bestätigung entfernen. [Ablauf](#song-hochrechnen-und-mastern) |
+| Abbruch/Löschen | `cancel_job`, `delete_song` | Einen Song, eine Neuberechnung, einen Master oder einen Hintergrundauftrag abbrechen; fertige Songs nur nach Bestätigung durch den Menschen (Elicitation) oder mit `confirm: true` löschen |
 | Bibliothek | `list_songs`, `update_song` | Suche, Favoriten, Status-/Gruppen-/Ordnerfilter, Titel und Ordnerzuordnung |
 | Ordner | `save_folder`, `delete_folder` | Anlegen, umbenennen, entfernen; Liste über `get_context`, Songs bleiben beim Entfernen erhalten |
 | Modelle | `list_models`, `set_models`, `download_title_model` | Katalog und Auswahl; `set_models` erlaubt Downloads nur mit `download_missing: true` |
@@ -190,9 +193,9 @@ Die Fähigkeiten des gewählten Profils bestimmen Dauer, Varianten und Eingaben.
 
 `get_context` liefert standardmäßig den gesamten Arbeitskontext. Für Fortschritt reicht `{"sections":["queue"]}`, für Ordner `{"sections":["folders"]}`. Weitere Bereiche sind `status`, `settings` und `policy`. Eine optionale `selection` erlaubt die Iterationsprüfung für eine andere Modellkombination, `refresh` aktualisiert den Hardwarebeleg.
 
-`list_songs` bietet `limit` (1–100, Standard 25), `offset`, `total` und `next_offset`; auch Bibliotheken mit mehr als 500 Einträgen sind vollständig erreichbar. `folder: "none"` wählt unzugeordnete Songs. `get_song` liest standardmäßig sofort und wartet mit `wait_seconds` höchstens 30 Sekunden. Die Ergebnisstruktur bleibt gleich; `completed`, `timed_out` und `progress` ergänzen die Songdaten. Ein Timeout beendet keinen Song.
+`list_songs` bietet `limit` (1–100, Standard 25), `offset`, `total` und `next_offset`; auch Bibliotheken mit mehr als 500 Einträgen sind vollständig erreichbar. `folder: "none"` wählt unzugeordnete Songs. `get_song` liest standardmäßig sofort und wartet mit `wait_seconds` höchstens 30 Sekunden. Die Ergebnisstruktur bleibt gleich; `completed`, `timed_out` und `progress` ergänzen die Songdaten. Ein Timeout beendet keinen Song. Wird ein fertiger Song neu gerechnet oder gemastert, bleibt `status` auf `done`, und `completed` ist bis zum Ende dieses Auftrags `false`.
 
-Modellinstallation, Titelmodelldownload, Bild- und Audioanalyse, Import und Export liefern sofort eine `operation_id`. `get_operations` liefert immer eine `operations`-Liste mit `running`, `cancelling`, `completed`, `cancelled` oder `failed`, Fortschritt und Ergebnis. Mit `operation_id` enthält sie nur diesen Auftrag, ohne Filter alle verfügbaren Aufträge. Die letzten 100 Operationsdatensätze werden bis zum App-Neustart aufbewahrt; Songaufträge sind unabhängig davon dauerhaft in der Bibliothek gespeichert. `cancel_job` erwartet `target: "song"` oder `"operation"` und die passende `id`. Abbruch betrifft nur diesen Auftrag; fertige Songs werden dabei niemals gelöscht.
+Modellinstallation, Titelmodelldownload, Bild- und Audioanalyse, Import und Export liefern sofort eine `operation_id`. `get_operations` liefert immer eine `operations`-Liste mit `running`, `cancelling`, `completed`, `cancelled` oder `failed`, Fortschritt und Ergebnis. Mit `operation_id` enthält sie nur diesen Auftrag, ohne Filter alle verfügbaren Aufträge. Die letzten 100 Operationsdatensätze werden bis zum App-Neustart aufbewahrt; Songaufträge sind unabhängig davon dauerhaft in der Bibliothek gespeichert. `cancel_job` erwartet als `target` `"song"`, `"operation"`, `"rendition"` oder `"master"` und die passende `id`. Abbruch betrifft nur diesen Auftrag; fertige Songs werden dabei niemals gelöscht.
 
 ### Musik aus Bildern
 
@@ -204,6 +207,39 @@ Die Bildanalyse ist standardmäßig ausgeschaltet. Nur in der App lässt sie sic
 4. Eine Idee auswählen und gegebenenfalls bearbeiten. Erst ein eigener Aufruf von `generate_music` erzeugt Musik. Nur vom aktiven Profil unterstützte Parameter übernehmen.
 
 Die Analyse verarbeitet die Bilddaten im Arbeitsspeicher. Im Auftragsverlauf stehen die Musikvorschläge ohne JPEGs. Wie bei anderen MCP-Werkzeugen kann der Client eigene Protokolle anlegen.
+
+### ACE Music v1 Flash
+
+Das Modell stammt von [ACE Music](https://acemusic.ai) und rechnet nur auf dem Rechner, auf dem die Desktop-App läuft. Der Lizenz stimmst du dort im Dialog der Modellauswahl zu. Vorher lehnt MCP Generierung, Auswahl und Download ab.
+
+Sprache, Tempo, Tonart, Taktart und die übrigen Optionen von Flash gehören in das Feld `flash`. `tools/list` nennt alle Optionen und die meisten Grenzen. Den Rest prüft die App beim Einreihen, etwa den Aufbau der Partitur und ihre Länge in Bytes. Länge und Schritte stehen wie bei anderen Modellen in `duration` und `inference_steps`.
+
+```json
+{
+  "style": "warm indie pop, female vocals",
+  "lyrics": "[verse]\nDie Stadt wird leise",
+  "duration": 90,
+  "inference_steps": 24,
+  "flash": {"language": "de", "bpm": 96, "keyscale": "A minor", "timesignature": "4"}
+}
+```
+
+**Verlängern:** Songs der nativen Flash-Engine lassen sich als neue, längere Version fortsetzen. `duration` ist die neue Gesamtlänge, `lyrics` der vollständige Songtext. `seconds` ist die Stelle, ab der neu geschrieben wird, am besten 10 Sekunden vor dem Ende.
+
+```json
+{
+  "source_song_id": "SONG_ID",
+  "duration": 120,
+  "lyrics": "[verse]\nDie Stadt wird leise\n[outro]\nBis morgen",
+  "flash": {"retake": {"song_id": "SONG_ID", "seconds": 80, "extend": true}}
+}
+```
+
+`flash` ersetzt alle geerbten Flash-Optionen des Ausgangssongs. Ohne `flash` übernimmt eine Variante sie, beginnt aber immer einen neuen Song.
+
+**Andere Qualität:** `rerender_song` rechnet einen fertigen Song in einer anderen Stufe neu, siehe [Song hochrechnen und mastern](#song-hochrechnen-und-mastern).
+
+**Gib den MCP-Zugang nicht an andere weiter.** Flash anderen als Dienst anzubieten, braucht eine eigene Lizenz von ACE Music. [Grund und Umfang](ace-music-flash.md#mcp-und-handyzugriff)
 
 ## Typischer Ablauf
 
@@ -232,6 +268,41 @@ Die Analyse verarbeitet die Bilddaten im Arbeitsspeicher. Im Auftragsverlauf ste
 
    `format` gilt nur für diesen Export und ändert die Studio-Voreinstellung nicht. Mögliche Werte sind `wav`, `mp3_128`, `mp3` (192 kbit/s), `mp3_320`, `aac`, `ogg` und `original`. `get_context` mit `{"sections":["settings"]}` liefert in `export_formats` die Formate, für die auf diesem Rechner ein Encoder vorhanden ist. Ohne `format` gilt die gespeicherte Voreinstellung. Wie in der Oberfläche bedeutet dabei die Voreinstellung `wav`, dass die erzeugte Datei unverändert exportiert wird; das Ziel braucht dann deren Endung, also beispielsweise `.mp3` für eine importierte MP3-Datei.
 
+## Song hochrechnen und mastern
+
+Der Song muss fertig sein und bleibt währenddessen abspielbar. `export_file` geht erst wieder, wenn nichts mehr gerechnet wird. Alle Fassungen gehören zum selben Bibliothekseintrag. Ein Master gehört zu genau einer Qualitätsstufe, deshalb **erst die Qualität, dann der Master**.
+
+1. Nur bei ACE Music v1 Flash: Stufe neu rechnen. Die Antwort enthält die `id` des Auftrags in `rendition`.
+
+   ```json
+   {"id":"SONG_ID","steps":32}
+   ```
+
+   | Rechenverfahren des Songs (`params.flash.sampler`) | Standard | Hoch | Extra hoch | Ultra |
+   | --- | --- | --- | --- | --- |
+   | `midpoint` oder ohne Angabe | 16 | 24 | 32 | 100 |
+   | `euler` | 32 | 48 | 64 | 100 |
+   | `ab3` | 31 | 47 | 63 | 100 |
+
+2. `get_song` mit `wait_seconds: 30` wiederholen, bis `completed` `true` ist. `status` bleibt die ganze Zeit `done`. Danach in `renditions` prüfen, ob die Stufe `done` ist. Die Fassung mit den meisten Schritten ist dann aktiv.
+3. Mit `master_song` die aktive Stufe mastern:
+
+   ```json
+   {"id":"SONG_ID","tracks":true,"preset":"balanced","spectral":"gentle","maximizer":"adaptive","loudness":"streaming","mix":{"vocals":0.5}}
+   ```
+
+   `tracks` ist Pflicht: `true` arbeitet mit getrennten Spuren, `false` mit der Stereosumme. Die übrigen Werte sind optional, ohne Angabe gelten `balanced`, `gentle`, `off`, `preset` und ein unveränderter Mix. `mix` und `treatment` wirken nur mit `tracks: true`. `loudness` ist `preset`, `streaming`, `apple` oder `loud`. Die −16 LUFS von `apple` sind ein Richtwert der App, keine offizielle Angabe von Apple für Musik. `treatment` stellt Kompressor und EQ einzelner Spuren ein, zum Beispiel `{"vocals":{"compressor":{"threshold":6,"ratio":2,"attack_ms":10,"release_ms":150},"equalizer":{"low":{"frequency":100,"gain":0},"mid":{"frequency":300,"gain":-1},"high":{"frequency":5000,"gain":1.5}}}}`. Fehlende Spuren folgen dem Vorschlag der App, Werte außerhalb der Grenzen lehnt `master_song` ab. [Wirkung der Einstellungen](mastering.md), [Grenzen](mastering.md#kompressor-und-eq-je-spur)
+4. Wieder mit `get_song` warten und `master.status` prüfen. `master.result` enthält die Lautheit vorher und nachher, `true_peak` in dBTP, die geschätzte Begrenzung in dB (`limiting` für die lautesten Stellen, `deepest` für die höchste Spitze), in `way` die Grundlage und mit getrennten Spuren in `treatment` die Werte, die jede Spur bekam. `fallback` heißt, dass die Trennung fehlschlug und die Stereosumme gemastert wurde. `audible: true` warnt vor hörbarer Begrenzung. `reach` sagt bei einem Lautheitsziel, wie es ausging: `reached` (auf 0,5 LU), `capped` (leiser, weil mehr als 12 dB Begrenzung nötig gewesen wären) oder `missed` (etwa Stille). [Lautheitsziele](mastering.md#lautheitsziele)
+5. `export_file` liefert die aktive Fassung.
+
+`active_version` in `get_song` nennt die Schritte und ob der Master aktiv ist. `master` beschreibt immer den letzten Auftrag der aktiven Stufe, `path` immer deren Original. `masters` enthält den letzten Auftrag jeder Stufe samt `steps`. So siehst du auch, wie ein Master ausging, wenn inzwischen eine andere Stufe aktiv ist. `completed` wird erst `true`, wenn keiner dieser Aufträge mehr läuft.
+
+- **Fassung wählen:** `select_song_version` mit `{"id":"SONG_ID","steps":16}` für eine andere Stufe oder mit `{"id":"SONG_ID","master":false}` für das Original statt des Masters.
+- **Abbrechen:** `cancel_job` mit `{"target":"rendition","id":"AUFTRAGS_ID"}` oder `"target":"master"`. Gemeint ist die `id` aus `renditions` oder `masters`, nicht die des Songs. Sie gilt für jeden Versuch dieser Stufe. Nach einem Neustart den alten Abbruch deshalb nicht wiederholen, er träfe den neuen Versuch. `cancelled: false` heißt, dass unter dieser ID nichts wartet oder läuft.
+- **Master entfernen:** `remove_master` mit `{"id":"SONG_ID","master_id":"MASTER_ID"}` löscht genau diesen Master, mit derselben Bestätigung wie `delete_song`. Die ID steht in `masters`. Das Original bleibt.
+- **Abgelehnt** werden Entwürfe, fortgesetzte Songs, unfertige Songs, MIDI und fehlende Modelle. `tracks: true` braucht die Trenn-Engine und das Modell `htdemucs`. Keines der Werkzeuge lädt etwas herunter.
+- **Lizenz:** `rerender_song` braucht die Zustimmung aus dem Dialog der Desktop-App.
+
 ## Vom Song zum Stem-Mix
 
 1. Mit `list_stem_models` die verfügbaren Rollen und den Status des Trennmodells prüfen. Für eine Installation `set_stem_model` mit `download_missing: true` aufrufen. In `pin` gehören `model` (die Katalog-`id`), `repository` und `revision`. Das Tool richtet bei Bedarf auch die Trenn-Engine ein. Den Auftrag mit `get_operations` verfolgen.
@@ -258,7 +329,7 @@ Die Analyse verarbeitet die Bilddaten im Arbeitsspeicher. Im Auftragsverlauf ste
 - `generate_stem_track` erzeugt mit einem installierten ACE-Step 1.5 Base- oder XL Base-Profil eine Instrumentenspur zum Mix. Dafür ein verfügbares Profil aus `list_models(view=installed)` als `selection` übergeben. `project_id`, `track` (zum Beispiel `"bass"`) und `name` sind erforderlich. Optional sind `prompt` und entweder ein gespeicherter `version_id` oder ein direkt übergebener `mix`. Ohne beides dient der Standardmix als Grundlage. Die Modellauswahl gilt pro Auftrag und unterliegt den Expert-Mode- und Hardware-Regeln.
 - `scan_stem_artifacts` erhält `project_id` und die Spur-`role`, zum Beispiel `"vocals"`. Der Scan markiert mögliche tonale Artefakte über die ganze Spur. Jeder Fund in `result.regions` kann direkt als `selection` für Vorschau oder Reparatur dienen.
 - `preview_stem_repair` erhält Projekt, Rolle, `selection` und einen vorhandenen absoluten Ordner als `destination`. Es schreibt zwei zeitgleiche Stereo-WAVs in einen neuen Unterordner und liefert die lokalen Pfade in `result.before` und `result.after` sowie `first_frame`, `frames` und `rate`. Die Auswahl darf bis zu 20 Sekunden umfassen. Die WAVs enthalten an beiden Enden bis zu 250 ms Kontext.
-- `repair_stem_track` erzeugt eine Ersatzspur in voller Projektlänge und erhält die ursprüngliche Audiodatei. Eine Spektralauswahl enthält `first`, `end`, `low_hz`, `high_hz` und `reduction_db`. Für De-Click oder De-Crackle die Frequenzangaben durch `"effect":{"kind":"de_click","sensitivity":60}` beziehungsweise `"de_crackle"` ersetzen. `whole_track: true` wendet das gewählte Verfahren auf die gesamte Spur an. In der Vorschau geben `first` und `end` bei dieser Einstellung den Hörbereich an.
+- `repair_stem_track` erzeugt eine Ersatzspur in voller Projektlänge und erhält die ursprüngliche Audiodatei. Eine Spektralauswahl enthält `first`, `end`, `low_hz`, `high_hz` und `reduction_db`. Für De-Click oder De-Crackle die Frequenzangaben durch `"effect":{"kind":"de_click","sensitivity":60}` beziehungsweise `"de_crackle"` ersetzen, für den Spektralfilter durch `"effect":{"kind":"spectral_filter","strength":"gentle"}` oder `"strong"`. `whole_track: true` wendet das gewählte Verfahren auf die gesamte Spur an. In der Vorschau geben `first` und `end` bei dieser Einstellung den Hörbereich an.
 
 Alle vier Aufrufe liefern eine `operation_id`. Status und Ergebnis stehen in `get_operations`, bei der KI-Spur zusätzlich der Generierungsfortschritt. Zum Abbrechen `cancel_job` mit `target: "operation"` und der ID aufrufen. Für eine neue KI-Spur zum Beispiel `{"role":"LAYER_ID","name":"Bass","gain_db":0,"pan":0,"mute":false,"solo":false,"fade_in":0,"fade_out":0}` an `mix.tracks` anhängen. Für eine reparierte Spur die zurückgegebene Rolle als `replacement` am vorhandenen Kanal setzen. Beide Änderungen werden mit `save_stem_mix` gespeichert. Dynamischer EQ und De-Esser stehen im Mix-Snapshot und werden beim Abspielen und Rendern berechnet.
 
@@ -266,9 +337,9 @@ Alle vier Aufrufe liefern eine `operation_id`. Status und Ergebnis stehen in `ge
 
 Der Server verwendet rmcp 3.12 und unterstützt den aktuellen Protokollstand `2026-07-28` ohne `initialize`-Handshake. Ältere Clients mit `initialize` (bis `2025-11-25`) funktionieren unverändert.
 
-- **Rückfragen an den Menschen (MRTR, SEP-2322):** Fehlt bei `delete_song` oder `delete_folder` die Bestätigung, existiert das Exportziel bei `export_file` bereits oder verlangt die gespeicherte CPU-Regel eine Entscheidung, antwortet der Server Clients mit Formular-Elicitation mit `resultType: "input_required"`. Der Client fragt seinen Nutzer und wiederholt den Aufruf mit `inputResponses`. Eine Ablehnung ändert nichts. Clients ohne Elicitation erhalten wie bisher eine Fehlermeldung und müssen `confirm`, `overwrite` beziehungsweise `cpu_iteration_decision` ausdrücklich setzen. Agenten sollen diese Felder nur nach Zustimmung des Nutzers setzen.
+- **Rückfragen an den Menschen (MRTR, SEP-2322):** Fehlt bei `delete_song`, `remove_master` oder `delete_folder` die Bestätigung, existiert das Exportziel bei `export_file` bereits oder verlangt die gespeicherte CPU-Regel eine Entscheidung, antwortet der Server Clients mit Formular-Elicitation mit `resultType: "input_required"`. Der Client fragt seinen Nutzer und wiederholt den Aufruf mit `inputResponses`. Eine Ablehnung ändert nichts. Clients ohne Elicitation erhalten wie bisher eine Fehlermeldung und müssen `confirm`, `overwrite` beziehungsweise `cpu_iteration_decision` ausdrücklich setzen. Agenten sollen diese Felder nur nach Zustimmung des Nutzers setzen.
 - **Native Tasks (SEP-2663):** Clients mit der Extension `io.modelcontextprotocol/tasks` erhalten für Hintergrundaufträge wie Export, Modelldownload, Analyse, Import oder Stem-Reparatur einen Task statt nur einer `operation_id`. Die Task-ID entspricht der Operations-ID. `tasks/get`, `tasks/cancel`, `get_operations` und `cancel_job` beobachten und steuern also denselben Auftrag. Fachliche Fehler stehen als `isError` im Task-Ergebnis.
-- **Skills (SEP-2640):** `skills/list` liefert die Arbeitsabläufe `create-music` (vom Briefing bis zum MP3-Export) und `stem-mix` (Trennung, Mix, KI-Spur, Reparatur, Export). Die Dateien liegen unter `skill://<name>/SKILL.md` und sind auch über `resources/list` und `resources/read` erreichbar.
+- **Skills (SEP-2640):** `skills/list` liefert die Arbeitsabläufe `create-music` (vom Briefing über Qualität und Mastering bis zum MP3-Export) und `stem-mix` (Trennung, Mix, KI-Spur, Reparatur, Export). Die Dateien liegen unter `skill://<name>/SKILL.md` und sind auch über `resources/list` und `resources/read` erreichbar.
 - **Cache-Hinweise (SEP-2549):** Werkzeug-, Prompt-, Ressourcen- und Skill-Kataloge sind fünf Minuten gültig und nur für den anfragenden Client cachebar (`cacheScope: "private"`). Live-Zustand wie Queue oder Songs ist nie frisch und wird jedes Mal neu gelesen.
 - **Titel:** Jedes Werkzeug hat einen lesbaren `title` für Freigabedialoge und Werkzeuglisten.
 

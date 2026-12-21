@@ -6,6 +6,7 @@ mod graphics;
 mod recommendation;
 pub use cuda::{CudaCompatibility, NvidiaGpu};
 pub use graphics::cli;
+pub(crate) use graphics::vulkan_environment;
 pub use recommendation::{recommend, GpuMemory};
 
 #[derive(Debug, Clone, Serialize)]
@@ -67,7 +68,7 @@ fn detect() -> Hardware {
     sys.refresh_memory_specifics(MemoryRefreshKind::nothing().with_ram());
     let adapter = adapter();
     let mut hardware = Hardware {
-        ram_bytes: sys.total_memory(),
+        ram_bytes: usable_memory(sys.total_memory()),
         gpu: adapter.name,
         integrated_gpu: adapter.integrated,
         vram_bytes: adapter.vram_bytes,
@@ -89,6 +90,15 @@ fn detect() -> Hardware {
     hardware.recommended_lm = lm.into();
     hardware.vae_chunk = vae_chunk;
     hardware
+}
+
+/// Unit tests see at least 64 GiB, so checks behind a memory minimum also run on small CI machines.
+fn usable_memory(installed: u64) -> u64 {
+    if cfg!(test) {
+        installed.max(64 << 30)
+    } else {
+        installed
+    }
 }
 
 /// The graphics adapter as far as the available system tools describe it.
@@ -183,6 +193,7 @@ mod tests {
     #[test]
     fn integrated_graphics_never_report_shared_memory_as_vram() {
         let adapter = Adapter::from(graphics::GraphicsAdapter {
+            index: 0,
             name: "AMD Radeon 780M".into(),
             integrated: true,
             local_bytes: 16 * GIB,

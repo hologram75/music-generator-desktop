@@ -1,0 +1,17 @@
+/* The models hang over the market like the menu of a food stall. */
+.engine-table { width: 100%; border-collapse: collapse; border: 2px solid var(--a); background: #0a0812f0; box-shadow: 0 0 calc(var(--power) * 3rem) color-mix(in srgb, var(--a) 55%, transparent), inset 0 0 2rem color-mix(in srgb, var(--a) 18%, transparent); text-align: left; }
+.engine-table :is(th, td) { padding: .9rem clamp(1rem, 2vw, 2rem); }
+.engine-table thead th { color: var(--muted); font-size: .9rem; font-weight: 500; }
+.engine-table tbody tr { border-top: 1px solid color-mix(in srgb, var(--a) 35%, transparent); }
+.engine-table tbody tr:hover { background: color-mix(in srgb, var(--a) 14%, transparent); }
+.engine-table tbody th { color: #fff; font: 700 clamp(1.3rem, 2.3vw, 2.1rem)/1.1 var(--display); font-stretch: 75%; text-transform: uppercase; text-shadow: 0 0 .5em var(--b), 0 0 .15em var(--b); }
+.engine-table tbody td { font-size: clamp(1rem, 1.2vw, 1.15rem); }
+@media (min-width: 60rem) {
+  .engine-feature .shell { grid-template: "title figure" "text figure" "window window" / minmax(0, 1.25fr) minmax(0, 1fr); }
+  .engine-feature h2 { width: 125%; z-index: 1; }
+}
+@media (max-width: 40rem) {
+  .engine-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .engine-table tr { display: grid; padding-block: .7rem; }
+  .engine-table tbody :is(th, td) { padding-block: .2rem; }
+}

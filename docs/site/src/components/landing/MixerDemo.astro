@@ -1,0 +1,53 @@
+---
+import layout from "../../assets/studio/layout.json";
+import type { Locale } from "../../data/releases";
+import { mixerImages, song, studioDemoCopy, tracks } from "../../data/studioDemo";
+import MiniPlayer from "./MiniPlayer.astro";
+import "../../styles/landing/mixerDemo.css";
+
+interface Props { locale: Locale; }
+const { locale } = Astro.props;
+const copy = studioDemoCopy[locale];
+const { rest, lit } = mixerImages[locale];
+
+/** Places an element over a control of the picture. Rectangles are [left, top, width, height] in percent. */
+const place = ([left, top, width, height]: number[]) => `left:${left}%;top:${top}%;width:${width}%;height:${height}%`;
+/** Places an element and shows the same part of the lit picture in it. */
+const cropLit = (area: number[]) => {
+  const [left, top, width, height] = area as [number, number, number, number];
+  return `${place(area)};background-size:${1e4 / width}% ${1e4 / height}%;background-position:${left / (100 - width) * 100}% ${top / (100 - height) * 100}%`;
+};
+---
+<studio-demo data-state="paused" data-play-label={copy.play} data-pause-label={copy.pause}>
+    <figure class="studio">
+      <div class="stage-light" aria-hidden="true">{tracks.map(({ id, color }) =>
+        <i data-level={id} style={`--light:${color};left:${layout.tracks[id].strip[0]}%;width:${layout.tracks[id].strip[2]}%`}></i>)}
+      </div>
+      <button type="button" class="listen" data-play aria-label={copy.play}><span class="play-icon" aria-hidden="true"></span><span class="when-paused">{copy.listen}</span><span class="when-playing">{copy.stop}</span></button>
+      <div class="studio-scroller">
+        <div class="studio-window" style={`--lit:url(${lit.src})`}>
+          <img src={rest.src} width={rest.width} height={rest.height} alt={copy.alt} loading="lazy" />
+          <span class="window-buttons" aria-hidden="true"><i></i><i></i><i></i></span>
+          <div class="studio-controls">
+            <div class="playhead" style={place(layout.wave)} aria-hidden="true"></div>
+            <input type="range" data-seek min="0" max={song.seconds} step="0.1" value="0" aria-label={copy.seek} style={place(layout.wave)} />
+            <span class="lit lit-play" style={cropLit(layout.play)}></span>
+            <button type="button" class="hotspot" data-play aria-label={copy.play} style={place(layout.play)}></button>
+            <span class="clock" style={place(layout.time)}><span data-clock>00:00</span> / 00:{Math.floor(song.seconds)}</span>
+            {tracks.map(({ id, source, name }) => <div data-track={id} data-source={source}>
+              {layout.tracks[id].switches.map(({ button, lamps }) => <>
+                <button type="button" class="hotspot mute" data-mute aria-pressed="false" aria-label={locale === "de" ? `${name.de} ${copy.mute}` : `${copy.mute} ${name.en}`} style={place(button)}></button>
+                <span class="lit lit-mute" style={cropLit(lamps)}></span>
+              </>)}
+              {layout.tracks[id].meters.map(bar => <span class="lit lit-meter" data-level={id} style={cropLit(bar)}></span>)}
+            </div>)}
+            {layout.master.map(bar => <span class="lit lit-meter" data-level="" style={cropLit(bar)}></span>)}
+          </div>
+        </div>
+      </div>
+      <p class="studio-error" role="status">{copy.error}</p>
+      <figcaption>{copy.caption}</figcaption>
+    </figure>
+  <MiniPlayer label={copy.pause} title={song.title} button="data-play" />
+</studio-demo>
+<script>import "../../scripts/studioDemo/element";</script>

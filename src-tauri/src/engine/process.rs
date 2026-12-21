@@ -2,7 +2,7 @@ use crate::error::{message, Result};
 use std::{
     io::Read,
     path::Path,
-    process::{Child, Command, Stdio},
+    process::{Child, ChildStderr, Command, Stdio},
     time::Duration,
 };
 
@@ -12,7 +12,12 @@ mod plugin;
 #[cfg(target_os = "macos")]
 pub(crate) use plugin::ACE_PLUGIN;
 
-fn supervisor() -> std::io::Result<std::path::PathBuf> {
+/// Names the packaged Python plug-in. A service that starts Python itself can only start a
+/// program of the signed app, so the helper then takes Python's command line.
+pub(crate) const PYTHON_PLUGIN: &str = "MUSIC_PYTHON_PLUGIN";
+
+/// The app's own program that hosts and supervises engines.
+pub(crate) fn supervisor() -> std::io::Result<std::path::PathBuf> {
     #[cfg(test)]
     if let Some(test_binary) = std::env::var_os("MUSIC_ENGINE_QA_SUPERVISOR")
         .or_else(|| std::env::var_os("MUSIC_STEM_QA_SUPERVISOR"))
@@ -43,6 +48,19 @@ pub(crate) fn probe_command(engine: &Path) -> std::io::Result<tokio::process::Co
     Ok(tokio::process::Command::new(engine))
 }
 
+/// Environment through which an engine in App Sandbox opens the user's model folder.
+#[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+pub(crate) fn model_access(folder: Option<&Path>) -> Result<Option<(&'static str, String)>> {
+    #[cfg(target_os = "macos")]
+    if let Some(folder) = folder {
+        return Ok(Some((
+            "MUSIC_MODEL_BOOKMARK",
+            crate::sandbox::transfer(folder)?,
+        )));
+    }
+    Ok(None)
+}
+
 pub struct OwnedProcess {
     child: Child,
 }
@@ -54,15 +72,34 @@ impl OwnedProcess {
             .position(|arg| arg == "--models" || arg == "--model")
             .and_then(|index| args.get(index + 1))
             .map(Path::new);
-        Self::spawn_with_model_folder(engine, args, cpu, log, models)
+        let environment = if cpu {
+            vec![("GGML_BACKEND", "CPU".to_owned())]
+        } else {
+            Vec::new()
+        };
+        Self::spawn_with_model_folder(engine, args, &environment, log, models)
     }
 
     pub fn spawn_with_model_folder(
         engine: &Path,
         args: &[String],
-        cpu: bool,
+        environment: &[(&str, String)],
         log: &Path,
-        #[cfg_attr(not(target_os = "macos"), allow(unused_variables))] model_folder: Option<&Path>,
+        model_folder: Option<&Path>,
+    ) -> Result<Self> {
+        let access = model_access(model_folder)?;
+        Self::spawn_configured(engine, args, log, |command| {
+            command.envs(access);
+            command.envs(environment.iter().map(|(name, value)| (name, value)));
+        })
+    }
+
+    /// Start below the supervisor after the caller adjusted environment and working directory.
+    pub(crate) fn spawn_configured(
+        engine: &Path,
+        args: &[String],
+        log: &Path,
+        configure: impl FnOnce(&mut Command),
     ) -> Result<Self> {
         let stdout = std::fs::OpenOptions::new()
             .create(true)
@@ -83,10 +120,6 @@ impl OwnedProcess {
         if let Some(root) = log.parent().and_then(Path::parent) {
             crate::cuda_runtime::configure_command(&mut command, root);
         }
-        #[cfg(target_os = "macos")]
-        if let Some(folder) = model_folder {
-            command.env("MUSIC_MODEL_BOOKMARK", crate::sandbox::transfer(folder)?);
-        }
         command
             .args(args)
             .current_dir(
@@ -97,9 +130,7 @@ impl OwnedProcess {
             .stdin(Stdio::piped())
             .stdout(stdout.try_clone()?)
             .stderr(stdout);
-        if cpu {
-            command.env("GGML_BACKEND", "CPU");
-        }
+        configure(&mut command);
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -108,6 +139,14 @@ impl OwnedProcess {
         Ok(Self {
             child: command.spawn()?,
         })
+    }
+    #[cfg(all(test, unix))]
+    pub(crate) fn from_child(child: Child) -> Self {
+        Self { child }
+    }
+    /// The error output, if the caller of `spawn_configured` had it piped instead of logged.
+    pub(crate) fn take_stderr(&mut self) -> Option<ChildStderr> {
+        self.child.stderr.take()
     }
     pub fn alive(&mut self) -> Result<bool> {
         Ok(self.child.try_wait()?.is_none())

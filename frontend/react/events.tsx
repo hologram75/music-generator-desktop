@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { JobProgress, Queue } from "../types";
+import { flashProgressKey } from "../flash/api";
 import { queryKeys } from "./data";
 
 type RefreshScope = "library" | "work";
@@ -84,6 +85,7 @@ export function EventBridge({ children }: { children: ReactNode }) {
           recordProgress(payload as JobProgress);
           scheduleRefresh("work");
         }],
+        ["master-tracks-changed", () => invalidate(["master-proposal"])],
         ["settings-changed", () => invalidate(["settings", "generation-policy", "health", "models"])],
         ["models-changed", () => invalidate(["settings", "models", "generation-policy", "health"])],
         ["setup-progress", payload => { client.setQueryData(["setup", "progress"], payload); }],
@@ -95,6 +97,7 @@ export function EventBridge({ children }: { children: ReactNode }) {
         ["lora-download-progress", payload => { client.setQueryData(["models", "lora-progress"], payload); }],
         ["cover-art-download-progress", payload => { client.setQueryData(["models", "cover-art-progress"], payload); }],
         ["engine-download-progress", payload => { client.setQueryData(["engines", "progress"], payload); }],
+        ["flash-install-progress", payload => { client.setQueryData(flashProgressKey, payload); }],
         ["import-progress", payload => { client.setQueryData(["import", "progress"], payload); }],
         ["models-folder-progress", payload => { client.setQueryData(["models-folder", "progress"], payload); }],
       ];

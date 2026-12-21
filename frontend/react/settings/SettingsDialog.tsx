@@ -97,12 +97,12 @@ export function SettingsDialog(props: SettingsDialogProps) {
           <p id="settingsStatus" className="small" role="status" aria-live="polite">{status && t(status)}</p>
           {status === "settings_load_failed" && <button type="button" className="sek" onClick={() => void state.load()}>{t("settings_retry")}</button>}
           {settingsGroups.flatMap(group => group.pages).map(value => <section key={value} id={`settings-${value}`} data-settings-page={value} hidden={page !== value} aria-labelledby="settingsPageHeading">
-            {value === "phone" ? <PhoneAccessField /> : <fieldset className="settings-fields" disabled={busy || (value !== "appearance" && (loading || !draft))}>
+            {value === "phone" ? <PhoneAccessField provider={draft?.model_provider} /> : <fieldset className="settings-fields" disabled={busy || (value !== "appearance" && (loading || !draft))}>
               {value === "general" && page === "general" && <GeneralSettings state={state} modelBusy={modelBusy} />}
               {value === "generation" && <GenerationSettings state={state} onCoverModels={() => selectPage("cover_art")} />}
               {value === "models" && <ModelsSettings state={state} active={page === "models"} manager={props.modelManager}
                 onOpenEngines={() => selectPage("engines")} onOpenExpertSettings={() => selectPage("general")} />}
-              {value === "engines" && page === "engines" && <EnginesSettings />}
+              {value === "engines" && page === "engines" && <EnginesSettings onOpenModels={() => selectPage("models")} />}
               {value === "llm" && page === "llm" && <TextModelsSettings state={state} manager={props.modelManager} />}
               {value === "cover_art" && page === "cover_art" && <CoverArtSettings supported={draft?.cover_art_supported} installed={coverArtInstalled} />}
               {value === "stems" && <StemModelsSettings active={page === "stems"} engine={draft?.stem_engine}
@@ -110,7 +110,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
               {value === "library" && <LibrarySettings state={state} onMoveLibrary={() => navigate(props.onMoveLibrary)} />}
               {value === "appearance" && <AppearanceSettings layout={props.layout} onLayoutChange={props.onLayoutChange} />}
               {value === "labs" && <LabsSettings state={state} />}
-              {value === "mcp" && <McpSettings onBusyChange={setMcpSaving} />}
+              {value === "mcp" && <McpSettings provider={draft?.model_provider} onBusyChange={setMcpSaving} />}
               {value === "mcp" && page === "mcp" && <ChatGptSettings onBusyChange={setMcpSaving} />}
               {value === "about" && <AboutSettings state={state} build={props.build} onError={setPathError} />}
             </fieldset>}

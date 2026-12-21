@@ -2,6 +2,7 @@ import { I18N } from "../i18n.js";
 
 Object.assign(I18N.en, {
   workspace_navigation: "Workspace", workspace_create: "Create", workspace_remix: "Remix", workspace_mix: "Mix",
+  song_new_version: "New version…", remix_recording: "Remix from recording", extend_recording: "Extend recording with ACE-Step",
   remix_source: "Choose WAV file", remix_pick_hint: "Choose a song from the library or drop a WAV file here.",
   remix_source_label: "Source audio",
   remix_prompt: "Style for the new version", remix_mode: "Remix mode",
@@ -19,10 +20,11 @@ Object.assign(I18N.en, {
   extend_preview: "Listen up to cut point",
   extend_preview_stop: "Stop preview",
   extend_total: (length: string) => `New length ${length}`,
-  extend_source_format: "Choose a stereo 48 kHz PCM16 WAV to extend.",
+  extend_source_format: "Choose a stereo 48 kHz WAV with 16 or 24-bit PCM to extend.",
   extend_source_duration: "Add at least one whole second. The total length must not exceed 10 minutes.",
   extend_transition_invalid: "Choose a cut point within the song and a crossfade between 0 and 2000 ms.",
   extend_result_invalid: "ACE-Step could not generate a usable continuation. Try again with a different seed.",
+  extend_result_silent: "ACE-Step returned only silence for the new part. Please report this error with your graphics card and app version.",
   remix_ace_required: "Choose an installed ACE-Step model to create a remix.",
   remix_source_duration: "Choose a WAV file up to 10 minutes long.",
   remix_source_size: "Choose a WAV file no larger than 120 MiB.",
@@ -42,6 +44,7 @@ Object.assign(I18N.en, {
 });
 Object.assign(I18N.de, {
   workspace_navigation: "Arbeitsbereich", workspace_create: "Erstellen", workspace_remix: "Remix", workspace_mix: "Mix",
+  song_new_version: "Neue Version …", remix_recording: "Remix aus der Aufnahme", extend_recording: "Aufnahme mit ACE-Step verlängern",
   remix_source: "WAV-Datei auswählen", remix_pick_hint: "Wähle einen Song aus der Bibliothek oder ziehe eine WAV-Datei hierher.",
   remix_source_label: "Quellaudio",
   remix_prompt: "Stil für die neue Version", remix_mode: "Remix-Modus",
@@ -59,10 +62,11 @@ Object.assign(I18N.de, {
   extend_preview: "Bis zum Schnitt anhören",
   extend_preview_stop: "Vorschau stoppen",
   extend_total: (length: string) => `Neue Länge ${length}`,
-  extend_source_format: "Wähle zum Verlängern eine Stereo-WAV-Datei mit 48 kHz und 16 Bit PCM.",
+  extend_source_format: "Wähle zum Verlängern eine Stereo-WAV-Datei mit 48 kHz und 16 oder 24 Bit PCM.",
   extend_source_duration: "Füge mindestens eine ganze Sekunde hinzu. Die Gesamtlänge darf 10 Minuten nicht überschreiten.",
   extend_transition_invalid: "Wähle einen Schnittpunkt im Song und eine Überblendung zwischen 0 und 2000 ms.",
   extend_result_invalid: "ACE-Step konnte keine passende Fortsetzung erzeugen. Versuche es mit einem anderen Seed.",
+  extend_result_silent: "ACE-Step hat für den neuen Teil nur Stille geliefert. Bitte melde diesen Fehler mit Grafikkarte und App-Version.",
   remix_ace_required: "Wähle ein installiertes ACE-Step-Modell, um einen Remix zu erstellen.",
   remix_source_duration: "Wähle eine WAV-Datei mit höchstens 10 Minuten Spielzeit.",
   remix_source_size: "Wähle eine WAV-Datei mit maximal 120 MiB.",

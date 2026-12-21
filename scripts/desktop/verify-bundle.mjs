@@ -1,15 +1,17 @@
 import { verifyTitle } from "./prepare-title.mjs";
 import { verifyYue2Binary } from "./prepare-yue2.mjs";
+import { verifyAudioCpp } from "./prepare-audio-cpp.mjs";
+import { verifyPortableText2midi } from "./prepare-portable-text2midi.mjs";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { execFileSync, spawn } from "node:child_process";
 import { createReadStream } from "node:fs";
-import { chmod, mkdtemp, mkdir, readFile, readdir, readlink, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, mkdir, readFile, readdir, readlink, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
-import { architecture, audioCppDirectory, audioCppSupported, exists, files, hash, platform, root, run, shipsYue2, target } from "./common.mjs";
+import { architecture, audioCppDirectory, executableName, exists, files, hash, platform, root, run, shipsNativeEngines, target } from "./common.mjs";
 import { releaseTarget } from "./engine-packages.mjs";
 import { engineManifestName } from "./release-assets.mjs";
 import { verifyMacSandbox } from "./verify-macos-sandbox.mjs";
@@ -20,6 +22,10 @@ import { pathTestGguf } from "./windows-unicode.mjs";
 import { diffrhythm2ArtifactSuffix, diffrhythm2Enabled, verifyDiffRhythm2 } from "./prepare-diffrhythm2.mjs";
 import { appcastUrl, macUpdateRelease } from "./macos-updater.mjs";
 import { appcastName } from "./release-assets.mjs";
+import { verifyFlashMlx } from "./prepare-flash-mlx.mjs";
+import { verifyFlashRuntime } from "./prepare-flash-runtime.mjs";
+import { shipsFlash } from "./engine-recipes.mjs";
+import { verifyFlashBoundary } from "./flash-boundary.mjs";
 
 function startupLocation(app) {
   return JSON.parse(execFileSync(app, ["--startup-location-probe"], { encoding: "utf8", timeout: 15000 }));
@@ -119,7 +125,7 @@ try {
   const record = extracted.find(file => path.basename(file) === "TITLE_RUNTIME.json");
   assert(record, "Bundled title runtime manifest is missing");
   const utilities = path.dirname(path.dirname(record));
-  assert(!extracted.some(file => /^(ace-server(?:\.exe)?|libace-server-plugin\.dylib|yue-synth|mimetic-synth|audiocpp_cli|audiocraft-synth|diffrhythm2-synth|mrt2-record|text2midi-runner|stem-runner)$/.test(path.basename(file))), "An optional engine is still in the application bundle");
+  assert(!extracted.some(file => /^(libace-server-plugin\.dylib|(ace-server|yue-synth|mimetic-synth|audiocpp_cli|audiocraft-synth|diffrhythm2-synth|mrt2-record|flash-mlx|flash-service|flash-python|text2midi-runner|stem-runner)(?:\.exe)?)$/.test(path.basename(file))), "An optional engine is still in the application bundle");
   const app = extracted.find(file => path.basename(file) === (platform === "windows" ? (installer ? "music-generator.exe" : "Music Generator.exe") : "music-generator"));
   assert(app, "Application executable is missing");
   if (!installer && platform !== "macos" && process.env.MUSIC_GENERATOR_VERIFY_MEGA53 === "1") {
@@ -146,6 +152,8 @@ try {
     const result = await probeWithArchives(app, ["--engine-package-probe", destination]);
     engines = JSON.parse(result.trim().split(/\r?\n/).at(-1));
   }
+  const distributed = [...extracted, ...(await Promise.all(Object.values(engines).map(files))).flat()];
+  await verifyFlashBoundary(distributed, JSON.parse(await readFile(path.join(root, "models/catalog.json"), "utf8")), hash);
   const engine = engines["ace-step"];
   assert(engine, "ACE-Step engine package is missing");
   assert.equal(Boolean(engines.diffrhythm2), diffRhythm2, "Unexpected DiffRhythm 2 runtime availability");
@@ -165,7 +173,19 @@ try {
     assert.equal(runtime.musicgen_peft_lora, true, "Packaged AudioCraft lacks MusicGen LoRA support");
     assert.equal(await hash(adapterModule), runtime.musicgen_lora_sha256, "Packaged MusicGen LoRA module differs from the runtime manifest");
   }
-  if (shipsYue2()) await verifyYue2Binary(engines.yue2);
+  for (const [id, verify] of [["flash-mlx", verifyFlashMlx], ["flash-runtime", verifyFlashRuntime]]) {
+    assert.equal(Boolean(engines[id]), shipsFlash(), `Unexpected ${id} availability`);
+    if (engines[id]) await verify(engines[id]);
+  }
+  if (engines["flash-runtime"]) {
+    const { executable, additional_executables } = packages.find(({ id }) => id === "flash-runtime");
+    assert.deepEqual([executable, ...additional_executables ?? []], ["engine/flash-runtime/flash-service", "engine/flash-runtime/flash-python"]);
+  }
+  if (shipsNativeEngines()) await verifyYue2Binary(engines.yue2);
+  if (platform !== "macos") {
+    await verifyAudioCpp(path.join(engines["audio-cpp"], audioCppDirectory, executableName("audiocpp_cli")));
+    verifyPortableText2midi(path.join(engines.text2midi, "text2midi"));
+  }
   await verifyTitle(path.join(utilities,"title"),false);
   if (platform !== "macos") {
     for (const name of ["music-title", "music-vision"]) {
@@ -190,8 +210,7 @@ try {
   }
   if (platform === "macos") {
     assert.equal(startupLocation(app).installation_required, false, "Copied app must start after ejecting the DMG");
-    if (audioCppSupported(target)) await run("codesign", ["--verify", "--strict", path.join(engines["audio-cpp"], audioCppDirectory, "libsoxr.dylib")]);
-    const expectedArch = architecture === "x64" ? "x86_64" : "arm64";
+    if (shipsNativeEngines()) await run("codesign", ["--verify", "--strict", path.join(engines["audio-cpp"], audioCppDirectory, "libsoxr.dylib")]);
     const bundledPython = audioCraft ? path.join(engines.audiocraft, "audiocraft", "python") + path.sep : null;
     const packagedFiles = [...extracted, ...(await Promise.all(Object.values(engines).map(files))).flat()];
     for (const file of packagedFiles) {
@@ -199,14 +218,16 @@ try {
       if (bytes.length < 4 || ![0xfeedfacf,0xcffaedfe,0xcafebabe].includes(bytes.readUInt32BE(0))) continue;
       const archs = execFileSync("lipo", ["-archs", file], { encoding: "utf8" }).trim().split(/\s+/);
       const sparkle = file.includes("/Contents/Frameworks/Sparkle.framework/");
-      assert(archs.includes(expectedArch) && (sparkle || (bundledPython && file.startsWith(bundledPython)) || archs.length === 1), `Wrong Mach-O architecture: ${file}`);
-      const headers = execFileSync("otool", ["-arch", expectedArch, "-l", file], { encoding: "utf8" });
+      assert(archs.includes("arm64") && (sparkle || (bundledPython && file.startsWith(bundledPython)) || archs.length === 1), `Wrong Mach-O architecture: ${file}`);
+      const headers = execFileSync("otool", ["-arch", "arm64", "-l", file], { encoding: "utf8" });
       const versions = [...headers.matchAll(/cmd LC_BUILD_VERSION[\s\S]*?\n\s+minos ([\d.]+)|cmd LC_VERSION_MIN_MACOSX[\s\S]*?\n\s+version ([\d.]+)/g)];
       assert(versions.length, `No macOS deployment target in ${file}`);
       for (const version of versions) {
         const actual = (version[1] || version[2]).split(".").map(Number); while (actual.length < 3) actual.push(0);
         const coverHelper = ["sd-cli", "libstable-diffusion.dylib"].some(name => file === path.resolve(utilities, "../cover-art", name));
-        const limit = (coverHelper ? "26.0" : target.minimumSystemVersion).split(".").map(Number); limit.push(0);
+        const newerMlx = engines["flash-mlx"] && file.startsWith(path.join(engines["flash-mlx"], "flash-mlx/macos26") + path.sep)
+          || engines["flash-runtime"] && file.startsWith(path.join(engines["flash-runtime"], "flash-runtime/python/macos26") + path.sep);
+        const limit = (newerMlx ? "26.2" : coverHelper ? "26.0" : target.minimumSystemVersion).split(".").map(Number); limit.push(0);
         assert(actual[0] < limit[0] || (actual[0] === limit[0] && (actual[1] < limit[1] || (actual[1] === limit[1] && actual[2] <= limit[2]))), `Higher deployment target in ${file}: ${version[1] || version[2]}`);
       }
     }
@@ -233,7 +254,6 @@ try {
       assert.equal(plist("SUVerifyUpdateBeforeExtraction"), "true");
       assert.equal(plist("SURequireSignedFeed"), "true");
     }
-    if (target.cpuOnly) assert(!packagedFiles.some(file => /ggml-metal/i.test(path.basename(file))), "Intel engine must not include a Metal backend");
     await verifyMacSandbox(app, engines, utilities, probeWithArchives);
   } else {
   const listener = createServer();
@@ -280,6 +300,10 @@ try {
   assert(mp3.length >= 1000 && (mp3.subarray(0, 3).toString() === "ID3" || (mp3[0] === 255 && (mp3[1] & 224) === 224)), "Invalid encoded MP3");
   assert.deepEqual(await readFile(original), wav, "MP3 export changed the original WAV");
   console.log("Bundled MP3 conversion at 192 kbit/s passed; original WAV preserved.");
+  // Opens the app with the profile of the current user, so it stays off personal computers.
+  if (installer && process.env.CI) {
+    await run("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(root, "scripts/desktop/test-redirection-guard.ps1"), "-Executable", await realpath(app)], { timeout: 5 * 60 * 1000 });
+  }
   }
 } finally {
   try {

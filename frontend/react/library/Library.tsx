@@ -5,7 +5,7 @@ import { backend } from "../../backend";
 import { DownloadFormatMenu } from "../../DownloadFormatMenu";
 import { bundledProfile } from "../../expert-mode";
 import { exportFolder } from "../../exports";
-import type { ModelSelection, OpenRemix, Song } from "../../types";
+import type { ModelSelection, OpenRemix, ReuseFocus, ReuseSong, Song } from "../../types";
 import { useI18n } from "../i18n";
 import { foldersQuery, invalidateLibrary, queueQuery, settingsQuery, songPageQuery } from "../data";
 import { GenerationStatus } from "../generation/GenerationStatus";
@@ -16,9 +16,9 @@ import { SongRow } from "./SongRow";
 const PAGE_SIZE = 50;
 const DELETE_CONFIRMATION_MS = 5000;
 
-export function Library({folder,onFolderChange,onReuse,onRemix,selection,onReady,onError,onStems,onCoverModels}: {
-  folder:string;onFolderChange:(folder:string)=>void;onReuse:(song:Song)=>void;onRemix?:OpenRemix;selection:ModelSelection|null;onReady?:()=>void;onError?:(error:unknown)=>void;onStems?:(request:StemStudioRequest)=>void;
-  onCoverModels?: () => void;
+export function Library({folder,onFolderChange,onReuse,onRemix,selection,onReady,onError,onStems,onCoverModels,onSeparationModels,onOpenEngines}: {
+  folder:string;onFolderChange:(folder:string)=>void;onReuse:ReuseSong;onRemix?:OpenRemix;selection:ModelSelection|null;onReady?:()=>void;onError?:(error:unknown)=>void;onStems?:(request:StemStudioRequest)=>void;
+  onCoverModels?: () => void; onSeparationModels?: () => void; onOpenEngines?: () => void;
 }) {
   const {t,language}=useI18n(),client=useQueryClient();
   const [search,setSearch]=useState(""),[debounced,setDebounced]=useState(""),[favorites,setFavorites]=useState(false),[error,setError]=useState<unknown>(null);
@@ -73,8 +73,8 @@ export function Library({folder,onFolderChange,onReuse,onRemix,selection,onReady
   const rememberedAce = selection && (!selection.language || bundledProfile(selection)?.capabilities.output_kind === "midi")
     ? settings.data?.model_profiles?.["ace-step"] ?? settings.data?.recommended_profiles?.find(profile => profile.provider === "ace-step")
     : undefined;
-  function restore(song: Song) {
-    onReuse(rememberedAce && !song.params.model_selection ? { ...song, params: { ...song.params, model_selection: rememberedAce } } : song);
+  function restore(song: Song, focus?: ReuseFocus) {
+    onReuse(rememberedAce && !song.params.model_selection ? { ...song, params: { ...song.params, model_selection: rememberedAce } } : song, focus);
   }
   const chip=(id:string,name:string,count:number)=><button key={id} type="button" className={`chip fold ${id===folder?"on":""}`} aria-pressed={id===folder} title={name} onClick={()=>onFolderChange(id)}
     onDragOver={event=>{if(id&&event.dataTransfer.types.includes("text/song"))event.preventDefault();}}
@@ -104,8 +104,8 @@ export function Library({folder,onFolderChange,onReuse,onRemix,selection,onReady
     <div className="sr-only" role="status" aria-live="polite">{announcement&&t(announcement.key,announcement.title??"")}</div>
     <div className="sr-only" aria-live="polite">{armed&&t("an_armed")}</div>
     {(error||songs.error||folders.error||queue.error)&&<ErrorState error={error||songs.error||folders.error||queue.error} retry={()=>{setError(null);void invalidateLibrary(client);}}/>}
-    {(!songs.data?.songs.some(song=>song.status==="running") || songs.isPlaceholderData) && <GenerationStatus className="library-generation-status" />}
-    <div id="library" ref={list} aria-busy={songs.isPending||songs.isPlaceholderData}>{songs.isPending||songs.isPlaceholderData?<LoadingState/>:!songs.data?.songs.length?<div className="empty">{t("empty")}</div>:songs.data.songs.map((song,index)=><SongRow key={song.id} song={song} folders={folders.data?.folders??[]} selection={rememberedAce??selection} onReuse={restore} onRemix={onRemix} armed={armed===`song:${song.id}`} onArm={()=>arm(`song:${song.id}`)} onDisarm={()=>setArmed("")} onError={error=>setError(error)} newGroup={index>0&&songs.data.songs[index-1].group_id!==song.group_id} exportFormats={formats} queueProgress={queue.data?.progress} onStems={onStems} coverModel={coverModel}/>)}</div>
+    {(!songs.data?.songs.some(song=>song.status==="running" || song.renditions?.some(item=>item.status==="running")) || songs.isPlaceholderData) && <GenerationStatus className="library-generation-status" />}
+    <div id="library" ref={list} aria-busy={songs.isPending||songs.isPlaceholderData}>{songs.isPending||songs.isPlaceholderData?<LoadingState/>:!songs.data?.songs.length?<div className="empty">{t("empty")}</div>:songs.data.songs.map((song,index)=><SongRow key={song.id} song={song} folders={folders.data?.folders??[]} selection={rememberedAce??selection} onReuse={restore} onRemix={onRemix} armed={armed===`song:${song.id}`} onArm={()=>arm(`song:${song.id}`)} onDisarm={()=>setArmed("")} onError={error=>setError(error)} newGroup={index>0&&songs.data.songs[index-1].group_id!==song.group_id} exportFormats={formats} queueProgress={queue.data?.progress} onStems={onStems} coverModel={coverModel} onSeparationModels={onSeparationModels} onOpenEngines={onOpenEngines}/>)}</div>
     <Dialog open={nameDialog!==null} title={t("f_name_q")} busy={mutate.isPending} onClose={()=>setNameDialog(null)}><form onSubmit={event=>{event.preventDefault();if(!nameDialog?.name.trim()||mutate.isPending)return;const value=nameDialog;mutate.mutate(async()=>{const next=await backend.saveFolder(value.name,value.id);setNameDialog(null);if(!value.id)onFolderChange(next.id);});}}>
       <label className="field">{t("f_name_q")}<input autoFocus maxLength={60} value={nameDialog?.name??""} onChange={event=>setNameDialog(previous=>previous?{...previous,name:event.target.value}:null)}/></label>
       <div className="submit"><button type="button" className="sek" disabled={mutate.isPending} onClick={()=>setNameDialog(null)}>{t("cancel")}</button><button className="aktion" disabled={mutate.isPending}>{t("save")}</button></div>

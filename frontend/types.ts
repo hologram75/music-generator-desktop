@@ -1,4 +1,6 @@
+import type { SongMaster } from "./mastering/types";
 import type { AudioFormat } from "./audio-formats";
+import type { FlashOptions, FlashSampler } from "./flash/types";
 
 export type UpdateStream = "stable" | "daily" | "develop";
 export type CpuIterationBehavior = "ask" | "limit_30" | "continue";
@@ -35,12 +37,17 @@ export interface GenerationFormPreferences {
 }
 export type RemixMode = "cover" | "cover-nofsq" | "repaint" | "extend" | "extract" | "complete";
 export type OpenRemix = (song: Song, mode?: "extend") => void;
+/** The form field the user most likely wants to change after a song was taken over. */
+export type ReuseFocus = "style" | "lyrics";
+export type ReuseSong = (song: Song, focus?: ReuseFocus) => void;
 export interface SongExtension {
   seconds: number;
   transition: "auto" | "manual" | "end";
   cut_seconds?: number;
   crossfade_ms?: number;
 }
+/** Model and recorded terms of the source recording, if it was not made with ACE-Step. Only the backend sets it. */
+export interface RemixOrigin { engine?: string; model_selection?: ModelSelection; output_usage?: unknown }
 export interface ModelInferenceOptions {
   ace?: import("./ace-parameters").AceOptions;
   heartmula?: import("./heartmula-3b").HeartMuLa3BRequested;
@@ -58,13 +65,14 @@ export interface Generation extends ModelInferenceOptions {
   lora?: LoraUse;
   yue2_nar_lora?: LoraUse;
   reference_audio?: string;
-  remix?: { mode: RemixMode; source_song_id?: string; extension?: SongExtension };
+  remix?: { mode: RemixMode; source_song_id?: string; extension?: SongExtension; origin?: RemixOrigin | null };
   prompt?: string; style?: string; caption?: string; lyrics?: string; instrumental?: boolean;
   keep_caption?: boolean; title?: string; duration?: number; bpm?: number; bars?: number; keyscale?: string;
   ignore_recommended_duration?: boolean;
   timesignature?: string; vocal_language?: string; seed?: number; variants?: number;
   inference_steps?: number; cfg_scale?: number; lm_temperature?: number; group_id?: string; folder_id?: string | null;
   yue2?: Yue2Options;
+  flash?: FlashOptions;
 }
 export type Yue2Sampling = Partial<Record<"temperature" | "top_p" | "top_k" | "repetition_penalty" | "penalty_window" | "min_tokens" | "max_tokens", number>>;
 export interface Yue2Options {
@@ -78,7 +86,12 @@ export interface Yue2Options {
   semantic_sampling?: Yue2Sampling;
 }
 export type OutputKind = "audio" | "midi";
+/** A song rendered with a number of steps. The active one is named by the song's file and `inference_steps`. */
+export interface Rendition { id: string; steps: number; status: Song["status"]; error?: string | null; sampler?: FlashSampler }
 export interface Song {
+  master?: SongMaster | null;
+  master_active?: boolean;
+  renditions?: Rendition[];
   stem_project_count?: number;
   stem_mix_count?: number;
   stem_status?: "queued" | "running" | "done" | "error" | "cancelled";
@@ -86,7 +99,7 @@ export interface Song {
   started_at?: string | null;
   status: "queued" | "running" | "done" | "error" | "cancelled"; message: string | null;
   title: string | null; caption: string; lyrics: string | null; seed: number;
-  params: Generation & { model_input?: string; generation_profile?: { provider?: string; model_revision?: string; capabilities?: Partial<ModelAbilities> } };
+  params: Generation & { model_input?: string; lora_adapter?: LoraAdapter; generation_profile?: { provider?: string; model_revision?: string; capabilities?: Partial<ModelAbilities> } };
   result_meta: Record<string, unknown> | null; file: string | null;
   engine?: string | null;
   output_kind?: OutputKind; audio_missing: boolean;
@@ -102,7 +115,7 @@ export interface CoverBatchProgress {
 export interface Queue { progress: JobProgress | null; running: { id: string; caption: string; message: string | null; kind: WorkJob["kind"] }[]; queued: number; active: boolean; library: { count: number; bytes: number }; audio_export?: { default_format: AudioFormat; formats: AudioFormat[] } }
 
 export interface WorkJob {
-  id: string; caption: string; title?: string | null; status: "queued" | "running"; kind: "song" | "separation" | "export" | "stem_generation";
+  id: string; caption: string; title?: string | null; status: "queued" | "running"; kind: "song" | "separation" | "export" | "stem_generation" | "quality" | "master";
   progress?: number | null;
 }
 export interface QueuedDownload {
@@ -183,7 +196,8 @@ export interface HuggingFaceDiscovery {
   candidates: HuggingFaceCandidate[];
   unavailable_repositories: string[];
 }
-export type ModelRemoval = { kind: "file"; file: string } | { kind: "profile"; selection: ModelSelection } | { kind: "vision" };
+/** One row of the installed models, as the backend addresses it. */
+export type ModelTarget = { kind: "file"; file: string } | { kind: "profile"; selection: ModelSelection } | { kind: "vision" };
 export interface ModelAbilities {
   min_duration: number; max_duration: number; max_variants: number;
   prompt: boolean; lyrics: boolean; lyrics_required: boolean; instrumental: boolean;
@@ -192,6 +206,9 @@ export interface ModelAbilities {
   bpm: boolean; advanced: boolean; analysis: boolean;
   reference_audio?: boolean;
   yue2_options?: boolean;
+  flash_options?: boolean;
+  /** Retakes, score transposition and the live preview need the publisher's own service. */
+  flash_service?: boolean;
   max_seed?: number;
   bars?: number[];
   output_kind?: OutputKind;
@@ -224,9 +241,12 @@ export interface CatalogProfile {
   evaluation_platforms?: ProfilePlatform[];
   runtime_note?: string;
   expert_only?: boolean;
-  available: boolean; engine_installed?: boolean; unavailable_reason?: string | null;
+  experimental?: boolean;
+  available: boolean; engine_installed?: boolean; engine_update_available?: boolean; unavailable_reason?: string | null;
   /** Set when only RAM blocks an otherwise supported platform target. */
   unavailable_ram?: { required_bytes: number; available_bytes: number } | null;
+  /** Set when a supported platform target lacks VRAM; `available_bytes` is null when it is unknown. */
+  unavailable_vram?: { required_bytes: number; available_bytes: number | null } | null;
   install_command?: string;
 }
 export interface ActiveGenerationProfile {
@@ -251,7 +271,7 @@ export interface MusicSuggestion {
   prompt: string; style: string; bpm: number; timesignature: "2" | "3" | "4" | "6";
 }
 export interface LoraUse { id: string; scale: number }
-export interface LoraSource { repository: string; revision: string; directory: string; weights?: string }
+export interface LoraSource { repository: string; revision: string; directory: string; weights?: string; local?: boolean }
 export interface LoraAdapter {
   id: string; source: LoraSource; license: string | null; base: string | null;
   base_revision: string | null; bytes: number; verified?: boolean;
@@ -323,6 +343,7 @@ export interface ModelCatalog {
   profiles?: CatalogProfile[];
   providers: { id: string; name: string; status: "available" | "planned" | "preview"; adapter: string | null; source: string }[];
   ace_step_available?: boolean;
+  ace_step_update_available?: boolean;
   selection: ModelSelection; hardware: Bootstrap["hardware"]; free_bytes: number | null;
   model_profiles?: Record<string, ModelSelection>;
   models_dir: string; busy: boolean;
@@ -331,7 +352,7 @@ export interface ModelCatalog {
 export type SettingsPatch = Partial<Pick<Settings, "timeout_minutes" | "songs_dir" | "models_dir" | "lm_device" | "export_format" | "expert_mode" | "cpu_iteration_behavior" | "update_stream" | "generate_cover_art" | "labs_new_lyrics" | "stem_engine">>;
 
 /** Export content and dialog labels; the destination is chosen in the backend's native dialog. */
-export interface ExportRequest { kind: "audio" | "midi" | "lyrics" | "zip"; id: string | null; folder: string | null; filename: string; title: string; format?: AudioFormat }
+export interface ExportRequest { kind: "audio" | "midi" | "score_midi" | "lyrics" | "zip"; id: string | null; folder: string | null; filename: string; title: string; format?: AudioFormat }
 export interface ImportRequest { root: string; songs_source: string | null; songs_dir: string; allow_partial: boolean }
 export interface MissingAudio { id: string; title: string; file: string | null }
 export interface ImportIssue { code: string; path: string }

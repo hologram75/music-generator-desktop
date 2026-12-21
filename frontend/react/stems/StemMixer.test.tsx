@@ -127,7 +127,7 @@ const findings = [
   { first: 25 * 44100, end: 25 * 44100 + 11025, low_hz: 2900, high_hz: 3100, reduction_db: 9 },
 ];
 
-function mount(versions: MixVersion[], currentJob = job) {
+function mount(versions: MixVersion[], currentJob = job, openEngines?: () => void) {
   invoke.mockReset();
   invoke.mockImplementation(async (name, args) => {
     if (name === "stem_mixes") return versions;
@@ -151,7 +151,7 @@ function mount(versions: MixVersion[], currentJob = job) {
   });
   const client = new QueryClient();
   const view = (project: StemJob) => <QueryClientProvider client={client}>
-    <StemMixer key={project.id} job={project} onBack={vi.fn()} onClose={vi.fn()} onNewSeparation={vi.fn()} />
+    <StemMixer key={project.id} job={project} onBack={vi.fn()} onClose={vi.fn()} onNewSeparation={vi.fn()} onOpenEngines={openEngines} />
   </QueryClientProvider>;
   const { rerender } = render(view(currentJob));
   return (project: StemJob) => rerender(view(project));
@@ -209,6 +209,21 @@ it("offers only Base models, adds the result to the mix and supports undo", asyn
   });
   fireEvent.click(screen.getByRole("button", { name: t("stem_undo") }));
   expect(screen.queryByRole("region", { name: /Strings/ })).toBeNull();
+});
+
+it("leaves the track dialog for the engine settings when the engine is outdated", async () => {
+  setLang("en");
+  const openEngines = vi.fn();
+  mount([], job, openEngines);
+  const local = invoke.getMockImplementation()!;
+  invoke.mockImplementation(async (name, args) => name === "model_catalog" ? { ...catalogFixture, ace_step_update_available: true } : local(name, args));
+  fireEvent.click(await screen.findByRole("button", { name: t("stem_layer_generate") }));
+  const dialog = within(await screen.findByRole("dialog", { name: t("stem_layer_generate") }));
+  await dialog.findByText(t("engine_update_hint"));
+  expect(dialog.getByRole<HTMLButtonElement>("button", { name: t("stem_layer_generate") }).disabled).toBe(false);
+  fireEvent.click(dialog.getByRole("button", { name: t("settings_page_engines") }));
+  expect(openEngines).toHaveBeenCalledOnce();
+  expect(screen.queryByRole("dialog", { name: t("stem_layer_generate") })).toBeNull();
 });
 
 it("hides vocals with new lyrics until Labs enables them", async () => {
@@ -557,6 +572,24 @@ it.each([
   }));
 });
 
+it("applies the spectral filter to the entire track with the chosen strength", async () => {
+  setLang("en");
+  mount([]);
+  const drums = await screen.findByRole("region", { name: /Drums/ });
+  const menu = drums.querySelector("details")!;
+  menu.open = true;
+  const title = t(repairToolLabel("spectral_filter"));
+  fireEvent.click(within(menu).getByRole("button", { name: title }));
+  const dialog = within(await screen.findByRole("dialog", { name: title }));
+  expect(dialog.getByText(t("stem_repair_filter_hint"))).toBeTruthy();
+  fireEvent.change(dialog.getByLabelText(t("stem_repair_strength")), { target: { value: "strong" } });
+  fireEvent.click(dialog.getByRole("button", { name: t("stem_repair_whole_apply") }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("stem_repair_spectrum", {
+    id: job.id, role: "drums",
+    selection: { first: 0, end: 44100, whole_track: true, effect: { kind: "spectral_filter", strength: "strong" } },
+  }));
+});
+
 it("edits independent live EQ points and saves them with the mix without replacing the audio", async () => {
   setLang("en");
   mount([], { ...job, project: { ...job.project!, frames: 33 * 44100 } });
@@ -792,4 +825,22 @@ it("restores the project's overlap mutes when the mixer is reset", async () => {
   expect(combined.getAttribute("aria-pressed")).toBe("false");
   fireEvent.click(screen.getByRole("button", { name: t("stem_reset_mix") }));
   expect(combined.getAttribute("aria-pressed")).toBe("true");
+});
+
+it("switches the maximizer behind the master on, adjusts it and switches it off again", async () => {
+  setLang("en");
+  mount([]);
+  const maximizer = within(await screen.findByRole("group", { name: "MASTER · Maximizer" }));
+  const gain = maximizer.getByRole<HTMLButtonElement>("slider", { name: "MASTER · Maximizer" });
+  const bands = maximizer.getByRole("button", { name: "MASTER · Maximizer · Multiband" });
+  expect(gain.disabled).toBe(true);
+  fireEvent.click(bands);
+  expect(gain.disabled).toBe(false);
+  fireEvent.keyDown(gain, { key: "End" });
+  expect(gain.getAttribute("aria-valuetext")).toBe("+12 dB");
+  fireEvent.click(maximizer.getByRole("button", { name: "MASTER · Maximizer · Soft clip" }));
+  expect(bands.getAttribute("aria-pressed")).toBe("false");
+  fireEvent.click(maximizer.getByRole("button", { name: "MASTER · Maximizer · Soft clip" }));
+  expect(gain.disabled).toBe(true);
+  expect(gain.getAttribute("aria-valuetext")).toBe("+12 dB");
 });

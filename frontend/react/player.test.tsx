@@ -10,7 +10,7 @@ import { setLang } from "../i18n.js";
 import type { Song } from "../types";
 const ipc = vi.hoisted(() => ({ songAudio: vi.fn() }));
 vi.mock("../backend", () => ({ backend: ipc }));
-const engine = { loadBlob: vi.fn(), play: vi.fn(), pause: vi.fn(), playPause: vi.fn(), destroy: vi.fn(), on: vi.fn(), setVolume: vi.fn(), getDuration: vi.fn(), getCurrentTime: vi.fn(), setOptions: vi.fn() };
+const engine = { loadBlob: vi.fn(), play: vi.fn(), pause: vi.fn(), playPause: vi.fn(), destroy: vi.fn(), on: vi.fn(), setVolume: vi.fn(), getDuration: vi.fn(), getCurrentTime: vi.fn(), setOptions: vi.fn(), setTime: vi.fn(), isPlaying: vi.fn(), getDecodedData: vi.fn() };
 const handlers = new Map<string,(error?: Error)=>void>();
 const song = (id: string) => ({id,title:id,url:`asset:${id}`,caption:id,seed:1} as Song);
 function Choices() { const player = usePlayer(); return <><button onClick={() => player.play(song("first"))}>first</button><button onClick={() => player.play(song("second"))}>second</button><button onClick={() => player.clear("first")}>delete first</button></>; }
@@ -135,10 +135,10 @@ it("only plays the latest requested song and releases audio resources", async ()
   engine.loadBlob.mockImplementationOnce(() => new Promise<void>(resolve => {finish = resolve;}));
   const view = render(<I18nProvider><PlayerProvider><Choices /><Player /></PlayerProvider></I18nProvider>);
   fireEvent.click(screen.getByText("first"));
-  await waitFor(() => expect(ipc.songAudio).toHaveBeenCalledWith("first"));
+  await waitFor(() => expect(ipc.songAudio).toHaveBeenCalledWith("first", false));
   await waitFor(() => expect(engine.loadBlob).toHaveBeenCalledOnce());
   fireEvent.click(screen.getByText("second"));
-  await waitFor(() => expect(ipc.songAudio).toHaveBeenCalledWith("second"));
+  await waitFor(() => expect(ipc.songAudio).toHaveBeenCalledWith("second", false));
   await waitFor(() => expect(engine.play).toHaveBeenCalledOnce());
   await act(async () => {finish();});
   expect(engine.play).toHaveBeenCalledOnce();
@@ -151,7 +151,7 @@ it("clears a deleted song, cancels its pending load and releases the waveform",a
   engine.loadBlob.mockImplementationOnce(()=>new Promise<void>(resolve=>{finish=resolve;}));
   render(<I18nProvider><PlayerProvider><Choices/><Player/></PlayerProvider></I18nProvider>);
   fireEvent.click(screen.getByText("first"));
-  await waitFor(()=>expect(ipc.songAudio).toHaveBeenCalledWith("first"));
+  await waitFor(()=>expect(ipc.songAudio).toHaveBeenCalledWith("first", false));
   fireEvent.click(screen.getByText("delete first"));
   expect(document.querySelector<HTMLElement>("#player")!.hidden).toBe(true);
   expect(document.querySelector("#pTitle")!.textContent).toBe("");
@@ -176,7 +176,7 @@ it("loads binary audio without depending on an asset URL", async () => {
   await waitFor(() => expect(engine.play).toHaveBeenCalledOnce());
   const blob = engine.loadBlob.mock.calls[0][0] as Blob;
   expect(new Uint8Array(await blob.arrayBuffer())).toEqual(bytes);
-  expect(ipc.songAudio).toHaveBeenCalledWith("first");
+  expect(ipc.songAudio).toHaveBeenCalledWith("first", false);
 });
 
 it("ignores audio reads that finish after another song is selected", async () => {

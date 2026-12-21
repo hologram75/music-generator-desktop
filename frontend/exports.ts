@@ -1,5 +1,6 @@
 import { audioFormats, type AudioFormat } from "./audio-formats";
 import { backend } from "./backend";
+import { heardExtension } from "./mastering/playback";
 import { songMachineGeneratedBy } from "./song-result";
 import type { ExportRequest, Song } from "./types";
 import { t } from "./i18n.js";
@@ -9,11 +10,16 @@ function safeName(name: string): string { return name.replace(/[\\/:*?"<>|]/g, "
 export async function exportSong(song: Song, lyrics = false, format?: AudioFormat): Promise<void> {
   const kind = lyrics ? "lyrics" : song.output_kind === "midi" ? "midi" : "audio";
   const selected = kind === "audio" ? format ?? (await backend.settings()).export_format : null;
-  const sourceExtension = song.file?.split(".").pop() || "wav";
+  const sourceExtension = heardExtension(song) || "wav";
   const audioExtension = selected && (format || selected !== "wav") ? audioFormats[selected]?.extension ?? sourceExtension : sourceExtension;
   const ext = kind === "lyrics" ? "txt" : kind === "midi" ? "mid" : audioExtension;
   const purpose = kind === "audio" && songMachineGeneratedBy(song) ? "export_generated_audio" : `export_${kind}`;
   await performExport({ kind, id: song.id, folder: null, filename: `${safeName(song.title || song.caption)}.${ext}`, title: t(`dialog_${purpose}`), ...(kind === "audio" && format ? { format } : {}) });
+}
+
+/** Export the score the model planned for a song as MIDI. */
+export async function exportScoreMidi(song: Song): Promise<void> {
+  await performExport({ kind: "score_midi", id: song.id, folder: null, filename: `${safeName(song.title || song.caption)}.mid`, title: t("dialog_export_midi") });
 }
 
 export async function exportFolder(folder: string, format?: AudioFormat): Promise<void> {

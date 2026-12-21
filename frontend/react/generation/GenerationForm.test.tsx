@@ -11,8 +11,10 @@ import { I18N, LANGS, setLang } from "../../i18n.js";
 import { GenerationAdmissionProvider } from "./admission";
 import { GenerationForm, type GenerationFormProps } from "./GenerationForm";
 import * as sceneImages from "./scene-images";
+import { flashSong } from "../../flash/test-support";
+import { flashVersion } from "../../flash/versions";
 import type { Generation, GenerationPolicy, Song } from "../../types";
-import { catalogWithNativeProfiles, catalogWithAudioCraft, catalogWithDiffRhythm2, catalogWithHeartMuLa, catalogWithMagenta, catalogWithMiniMax, catalogWithMuLaCover, catalogWithStableAudio } from "../models/model-fixtures";
+import { catalogWithNativeProfiles, catalogWithAudioCraft, catalogWithDiffRhythm2, catalogWithFlash, catalogWithHeartMuLa, catalogWithMagenta, catalogWithMiniMax, catalogWithMuLaCover, catalogWithStableAudio } from "../models/model-fixtures";
 
 const ipc = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: ipc.invoke, convertFileSrc: (p: string) => p, Channel: class {} }));
@@ -1145,6 +1147,7 @@ it("scores ordered stills together and applies only the chosen instrumental sugg
   const user = userEvent.setup();
   const open = await screen.findByRole<HTMLButtonElement>("button", { name: "Musik aus Bildern" });
   await waitFor(() => expect(open.disabled).toBe(false));
+  expect(open.closest(".lblrow")?.querySelector("label")?.htmlFor).toBe("generation-prompt");
   const prompt = container.querySelector<HTMLTextAreaElement>("#generation-prompt")!;
   fireEvent.change(prompt, { target: { value: "Mein Entwurf" } });
   await user.click(open);
@@ -1166,4 +1169,158 @@ it("scores ordered stills together and applies only the chosen instrumental sugg
   await user.click(generate);
   await waitFor(() => expect(requests).toHaveLength(1));
   expect(requests[0]).toMatchObject({ ...suggestions[1], instrumental: true, duration: 90 });
+});
+
+it("offers Flash quality levels that set the same steps as the advanced settings", async () => {
+  const flash = catalogWithFlash(null).profiles![0];
+  currentPolicy = { ...policy, available: true, capabilities: flash.capabilities };
+  const view = mount({ selection: flash.selection });
+  const user = userEvent.setup();
+  const level = (name: string) => screen.getByRole<HTMLInputElement>("radio", { name });
+  expect((await screen.findByRole<HTMLInputElement>("radio", { name: "Standard" })).checked).toBe(true);
+  await user.click(level("Extra hoch"));
+  expect(level("Extra hoch").checked).toBe(true);
+  const steps = view.container.querySelector<HTMLInputElement>('input[name="inference_steps"]')!;
+  expect(steps.value).toBe("32");
+  fireEvent.change(steps, { target: { value: "40" } });
+  expect(screen.getAllByRole<HTMLInputElement>("radio").some(radio => radio.name === "flash_quality" && radio.checked)).toBe(false);
+  expect(screen.getByText("Eigener Wert aus den erweiterten Einstellungen: 40 Schritte")).toBeTruthy();
+  await user.click(level("Schnell"));
+  fireEvent.change(screen.getByRole("textbox", { name: /Prompt/ }), { target: { value: "warm soul" } });
+  fireEvent.change(screen.getByRole("textbox", { name: "Lyrics" }), { target: { value: "[Verse]\nBonjour" } });
+  fireEvent.submit(view.container.querySelector("form")!);
+  await waitFor(() => expect(requests).toHaveLength(1));
+  expect(requests[0].inference_steps).toBe(8);
+
+  currentPolicy = policy;
+  view.client.clear();
+  view.changeProps({ selection });
+  await waitFor(() => expect(screen.queryByRole("radio", { name: "Extra hoch" })).toBeNull());
+});
+
+it("keeps the Flash quality when the method changes and starts a new method at the standard level", async () => {
+  const flash = catalogWithFlash(null).profiles![0];
+  currentPolicy = { ...policy, available: true, capabilities: flash.capabilities };
+  const view = mount({ selection: flash.selection });
+  const user = userEvent.setup();
+  const level = (name: string) => screen.getByRole<HTMLInputElement>("radio", { name });
+  const steps = () => view.container.querySelector<HTMLInputElement>('input[name="inference_steps"]')!.value;
+  const method = (value: string) => fireEvent.change(screen.getByRole("combobox", { name: "Verfahren", hidden: true }), { target: { value } });
+  expect((await screen.findByRole<HTMLInputElement>("radio", { name: "Standard" })).checked).toBe(true);
+  method("euler");
+  expect([level("Standard").checked, steps()]).toEqual([true, "32"]);
+  await user.click(level("Hoch"));
+  method("ab3");
+  expect([level("Hoch").checked, steps()]).toEqual([true, "47"]);
+  fireEvent.change(screen.getByRole("textbox", { name: /Prompt/ }), { target: { value: "warm soul" } });
+  fireEvent.change(screen.getByRole("textbox", { name: "Lyrics" }), { target: { value: "[Verse]\nBonjour" } });
+  fireEvent.submit(view.container.querySelector("form")!);
+  await waitFor(() => expect(requests).toHaveLength(1));
+  expect(requests[0]).toMatchObject({ inference_steps: 47, flash: { sampler: "ab3" } });
+});
+
+it("keeps the quality of every Flash engine when the method changes in another one", async () => {
+  const flash = catalogWithFlash(null).profiles![0];
+  currentPolicy = { ...policy, available: true, capabilities: flash.capabilities };
+  const view = mount({ selection: flash.selection });
+  const checked = (name: string) => screen.getByRole<HTMLInputElement>("radio", { name }).checked;
+  const steps = () => view.container.querySelector<HTMLInputElement>('input[name="inference_steps"]')?.value;
+  await userEvent.setup().click(await screen.findByRole("radio", { name: "Extra hoch" }));
+  expect(steps()).toBe("32");
+  view.changeProps({ selection: { ...flash.selection, synthesis: "ace-music-flash-mlx-8bit" } });
+  await waitFor(() => expect(checked("Standard")).toBe(true));
+  fireEvent.change(screen.getByRole("combobox", { name: "Verfahren", hidden: true }), { target: { value: "euler" } });
+  view.changeProps({ selection: flash.selection });
+  await waitFor(() => expect([checked("Extra hoch"), steps()]).toEqual([true, "64"]));
+});
+
+it("drops a saved guidance scale where the Flash engine offers none", async () => {
+  const flash = catalogWithFlash(null).profiles![0];
+  const { cfg_scale: _cfg, ...inference } = flash.capabilities.inference!;
+  currentPolicy = { ...policy, available: true, capabilities: { ...flash.capabilities, inference } };
+  const song = flashSong({ lyrics: "[Verse]\nOld words", params: { model_selection: flash.selection, style: "folk", lyrics: "[Verse]\nOld words", instrumental: false, duration: 60, cfg_scale: 2 } });
+  const view = mount({ selection: flash.selection, reuse: { song, revision: 1 } });
+  const text = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Lyrics" });
+  await waitFor(() => expect(text.value).toBe("[Verse]\nOld words"));
+  expect(view.container.querySelector('input[name="cfg_scale"]')).toBeNull();
+  fireEvent.submit(text.form!);
+  await waitFor(() => expect(requests).toHaveLength(1));
+  expect(requests[0]).not.toHaveProperty("cfg_scale");
+});
+
+it("keeps Flash options apart from other engines and sends only documented fields", async () => {
+  const flash = catalogWithFlash(null).profiles![0];
+  currentPolicy = { ...policy, available: true, capabilities: flash.capabilities };
+  const view = mount({ selection: flash.selection });
+  const user = userEvent.setup();
+  fireEvent.change(await screen.findByRole("textbox", { name: /Prompt/ }), { target: { value: "warm soul" } });
+  const generate = screen.getByRole<HTMLButtonElement>("button", { name: "GENERIEREN" });
+  expect(generate.disabled).toBe(true);
+  fireEvent.change(screen.getByRole("textbox", { name: "Lyrics" }), { target: { value: "[Verse]\nBonjour" } });
+  expect(screen.queryByRole("slider", { name: "BPM" })).toBeNull();
+  await user.click(screen.getByRole("switch", { name: "Länge vom Modell bestimmen lassen" }));
+  await user.click(screen.getByText("Erweitert"));
+  expect(screen.getByText("Diese Werte lenken die Songplanung. Das Modell kann davon abweichen.")).toBeTruthy();
+  fireEvent.change(screen.getByRole("spinbutton", { name: "Tempo (BPM)", hidden: true }), { target: { value: "92" } });
+  const score = screen.getByRole("textbox", { name: "Eigene ABC-Partitur", hidden: true });
+  fireEvent.change(score, { target: { value: "CDEF" } });
+  expect(screen.getByText(/Prüfe die ABC-Partitur/)).toBeTruthy();
+  expect(generate.disabled).toBe(true);
+  fireEvent.change(score, { target: { value: "K:C\nCDEF|" } });
+  fireEvent.submit(generate.closest("form")!);
+  await waitFor(() => expect(requests).toHaveLength(1));
+  expect(requests[0]).toMatchObject({ model_selection: flash.selection, instrumental: false, lyrics: "[Verse]\nBonjour", inference_steps: 16, cfg_scale: 1,
+    flash: { auto_duration: true, bpm: 92, score: "K:C\nCDEF|" } });
+  for (const field of ["bpm", "keyscale", "timesignature", "lm_temperature", "lora"]) expect(requests[0]).not.toHaveProperty(field);
+
+  currentPolicy = policy;
+  view.client.clear();
+  view.changeProps({ selection });
+  await waitFor(() => expect(screen.queryByRole("switch", { name: "Länge vom Modell bestimmen lassen" })).toBeNull());
+  currentPolicy = { ...policy, available: true, capabilities: flash.capabilities };
+  view.changeProps({ selection: flash.selection });
+  expect((await screen.findByRole<HTMLInputElement>("switch", { name: "Länge vom Modell bestimmen lassen" })).checked).toBe(true);
+});
+
+it("prepares a linked Flash version, focuses the field to change and waits for the user", async () => {
+  const flash = catalogWithFlash(null).profiles![0];
+  currentPolicy = { ...policy, available: true, capabilities: flash.capabilities };
+  const song = flashSong({ lyrics: "[Verse]\nOld words", params: { model_selection: flash.selection, style: "folk", lyrics: "[Verse]\nOld words", instrumental: false, duration: 60 } });
+  const view = mount();
+  const lyrics = { song: flashVersion(song, "lyrics", "de"), revision: 1, focus: "lyrics" as const };
+  view.changeProps({ reuse: lyrics });
+  view.changeProps({ reuse: lyrics, selection: flash.selection });
+  const text = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Lyrics" });
+  await waitFor(() => expect(document.activeElement).toBe(text));
+  expect(text.value).toBe("[Verse]\nOld words");
+  expect(screen.getByText(/Es entsteht eine neue Aufnahme/)).toBeTruthy();
+  expect(requests).toEqual([]);
+  fireEvent.change(text, { target: { value: "[Verse]\nNew words" } });
+  expect(document.activeElement).toBe(text);
+  fireEvent.submit(text.form!);
+  await waitFor(() => expect(requests[0]).toMatchObject({ title: "Harbour (Neuer Text)", style: "folk", lyrics: "[Verse]\nNew words", duration: 60, seed: -1,
+    flash: { score: "X:1\nK:C\nCDEF|", source_song_id: "song" } }));
+
+  view.changeProps({ reuse: { song: flashVersion(song, "style", "de"), revision: 2, focus: "style" }, selection: flash.selection });
+  await waitFor(() => expect(document.activeElement?.getAttribute("name")).toBe("style"));
+  fireEvent.click(screen.getByRole("button", { name: "Partitur entfernen", hidden: true }));
+  expect(screen.queryByText(/Es entsteht eine neue Aufnahme/)).toBeNull();
+});
+
+it("retries the focus until a closed section opened and drops the score link with another song", async () => {
+  const flash = catalogWithFlash(null).profiles![0];
+  currentPolicy = { ...policy, available: true, capabilities: flash.capabilities };
+  const song = flashSong({ lyrics: "[Verse]\nOld words", params: { model_selection: flash.selection, style: "folk", lyrics: "[Verse]\nOld words", instrumental: false, duration: 60 } });
+  const view = mount();
+  view.changeProps({ selection: flash.selection });
+  const text = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Lyrics", hidden: true });
+  const closed = vi.spyOn(text, "focus").mockImplementationOnce(() => {});
+  view.changeProps({ selection: flash.selection, reuse: { song: flashVersion(song, "lyrics", "de"), revision: 1, focus: "lyrics" } });
+  await waitFor(() => expect(document.activeElement).toBe(text));
+  expect(closed.mock.calls.length).toBeGreaterThan(1);
+  expect(screen.getByText(/Es entsteht eine neue Aufnahme/)).toBeTruthy();
+
+  const other = { ...song, id: "other", engine: "ace-step", params: { prompt: "Warm jazz", duration: 60 }, result_meta: null };
+  view.changeProps({ selection: flash.selection, reuse: { song: other, revision: 2 } });
+  await waitFor(() => expect(screen.queryByText(/Es entsteht eine neue Aufnahme/)).toBeNull());
 });

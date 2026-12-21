@@ -1,6 +1,7 @@
 use crate::{
     configuration::SettingsPatch,
     error::{message, Result},
+    mastering::store::Master,
     types::{
         id, now, GenerateRequest, OutputKind, Settings, Song, SongFilter, SongPage, UpdateStream,
     },
@@ -39,6 +40,10 @@ impl Database {
         con.execute(
             "UPDATE songs SET status='queued', message=NULL WHERE status='running'",
             [],
+        )?;
+        con.execute_batch(
+            "UPDATE song_renditions SET status='queued' WHERE status='running';
+             UPDATE song_masters SET status='queued' WHERE status IN ('separating','rendering');",
         )?;
         let db = Self {
             connection: Mutex::new(con),
@@ -221,8 +226,12 @@ impl Database {
                 (SELECT COUNT(*) FROM songs siblings WHERE siblings.group_id=songs.group_id) AS variant_count,
                 (SELECT COUNT(*) FROM stem_jobs j JOIN stem_sources s ON s.id=j.source_id WHERE s.song_id=songs.id AND j.status='done' AND json_extract(j.request,'$.preview')=0) AS stem_project_count,
                 (SELECT COUNT(*) FROM stem_mixes m JOIN stem_jobs j ON j.id=m.project_id JOIN stem_sources s ON s.id=j.source_id WHERE s.song_id=songs.id) AS stem_mix_count,
-                (SELECT j.status FROM stem_jobs j JOIN stem_sources s ON s.id=j.source_id WHERE s.song_id=songs.id AND json_extract(j.request,'$.preview')=0 ORDER BY j.created_at DESC LIMIT 1) AS stem_status
-             {SONG_FILTER} ORDER BY created_at DESC,rowid DESC LIMIT ?7 OFFSET ?8"
+                (SELECT j.status FROM stem_jobs j JOIN stem_sources s ON s.id=j.source_id WHERE s.song_id=songs.id AND json_extract(j.request,'$.preview')=0 ORDER BY j.created_at DESC LIMIT 1) AS stem_status,
+                (SELECT json_group_array(json_object({rendition})) FROM (SELECT * FROM song_renditions WHERE song_id=songs.id ORDER BY steps)) AS renditions,
+                (SELECT {master} FROM song_masters WHERE song_id=songs.id AND source=songs.file) AS master
+             {SONG_FILTER} ORDER BY created_at DESC,rowid DESC LIMIT ?7 OFFSET ?8",
+            rendition = crate::renditions::SUMMARY,
+            master = crate::mastering::store::SUMMARY,
         ))?;
         let search = format!("%{}%", filter.q);
         let [q, pattern, favorites, group, folder, id] = Self::song_filter_params(filter, &search);
@@ -237,6 +246,10 @@ impl Database {
                 let has_cover = result_meta
                     .as_ref()
                     .is_some_and(|meta| meta["cover_art"].is_object());
+                let mut master: Option<Master> = row
+                    .get::<_, Option<String>>("master")?
+                    .map(parse_json)
+                    .transpose()?;
                 let index: u32 = row.get("variant_index")?;
                 let count: u32 = row.get("variant_count")?;
                 Ok(Song {
@@ -246,6 +259,12 @@ impl Database {
                     stem_project_count: row.get("stem_project_count")?,
                     stem_mix_count: row.get("stem_mix_count")?,
                     stem_status: row.get("stem_status")?,
+                    renditions: parse_json(row.get("renditions")?)?,
+                    master_path: master
+                        .as_mut()
+                        .and_then(|master| master.locate(Path::new(songs_dir))),
+                    master,
+                    master_active: row.get("master_active")?,
                     group_id: row.get("group_id")?,
                     created_at: row.get("created_at")?,
                     started_at: row.get("started_at")?,
@@ -277,7 +296,11 @@ impl Database {
                 })
             },
         )?;
-        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+        let mut songs = rows.collect::<std::result::Result<Vec<_>, _>>()?;
+        for song in &mut songs {
+            crate::remix_origin::RemixOrigin::restore(con, &mut song.params)?;
+        }
+        Ok(songs)
     }
 
     fn enrich_songs(songs: &mut [Song]) {
@@ -302,7 +325,11 @@ impl Database {
         }
     }
 
+    /// One song by its ID. An empty ID names no song, although an empty filter matches all of them.
     pub fn song(&self, sid: &str) -> Result<Song> {
+        if sid.is_empty() {
+            return Err(message("Song not found"));
+        }
         self.songs(&SongFilter {
             id: sid.into(),
             ..Default::default()
@@ -498,7 +525,8 @@ impl Database {
 
     pub fn busy(&self) -> Result<bool> {
         Ok(self.lock().query_row(
-            "SELECT COUNT(*) FROM songs WHERE status IN ('running','queued')",
+            "SELECT (SELECT COUNT(*) FROM songs WHERE status IN ('running','queued'))
+                + (SELECT COUNT(*) FROM song_renditions WHERE status IN ('running','queued'))",
             [],
             |r| r.get::<_, u32>(0),
         )? > 0)
@@ -506,8 +534,10 @@ impl Database {
 
     pub(crate) fn pending_song_params(&self) -> Result<Vec<Value>> {
         let con = self.lock();
-        let mut stmt =
-            con.prepare("SELECT params FROM songs WHERE status IN ('running','queued')")?;
+        let mut stmt = con.prepare(
+            "SELECT params FROM songs WHERE status IN ('running','queued')
+                 OR id IN (SELECT song_id FROM song_renditions WHERE status IN ('running','queued'))",
+        )?;
         let rows = stmt.query_map([], |row| parse_json(row.get(0)?))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
@@ -599,8 +629,11 @@ impl Database {
         if matches!(status.as_str(), "queued" | "running") {
             return Err(message("Cancel the song before deleting it"));
         }
+        let mut files = crate::renditions::remove(&tx, id)?;
+        files.extend(crate::mastering::store::remove(&tx, id)?);
         tx.execute("DELETE FROM songs WHERE id=?1", [id])?;
-        if let Some(file) = file.filter(|_| !audio_missing) {
+        files.extend(file.filter(|_| !audio_missing));
+        for file in files {
             let path = safe_song_path(Path::new(&songs_dir), &file)?;
             match std::fs::remove_file(path) {
                 Ok(()) => (),
@@ -616,7 +649,7 @@ impl Database {
             }
         }
         crate::audio_export::remove_cached(&self.root, id);
-        Ok(())
+        crate::mastering::separation::discard_unused(self)
     }
 
     pub fn patch(&self, sid: &str, patch: &Value) -> Result<()> {

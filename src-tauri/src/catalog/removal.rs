@@ -1,27 +1,20 @@
-use super::{catalog, Catalog, Selection};
+use super::{catalog, Catalog, ModelTarget, ProviderProfile, Selection};
 use crate::{
     admission::profile_for_song,
     db::Database,
     error::{message, Result},
     verification::ModelVerifier,
 };
-use serde::Deserialize;
 use std::{
+    collections::HashSet,
     fs,
     io::ErrorKind,
     path::{Path, PathBuf},
 };
 
-#[derive(Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum ModelRemoval {
-    Vision,
-    File { file: String },
-    Profile { selection: Selection },
-}
-
-impl ModelRemoval {
-    fn files(&self, catalog: &Catalog, root: &Path) -> Result<Vec<String>> {
+impl ModelTarget {
+    /// Files that can go without damaging another installed model.
+    fn removable_files(&self, catalog: &Catalog, root: &Path) -> Result<Vec<String>> {
         match self {
             Self::Vision => Ok(crate::vision::model::manifest()
                 .relative_paths()
@@ -29,13 +22,7 @@ impl ModelRemoval {
                 .map(|path| path.to_string_lossy().into_owned())
                 .collect()),
             Self::File { file } => {
-                if catalog
-                    .profiles
-                    .iter()
-                    .filter(|profile| profile.files.len() > 1 && profile.files.contains(file))
-                    .count()
-                    == 1
-                {
+                if belongs_to_installation(catalog, root, file) {
                     return Err(message("model_remove_use_profile"));
                 }
                 if *file != crate::titles::manifest().model.file
@@ -50,7 +37,7 @@ impl ModelRemoval {
                     .profile(selection)
                     .ok_or_else(|| message("Unknown model profile"))?;
                 let assets = catalog.required(selection)?;
-                Ok(assets
+                let files: Vec<_> = assets
                     .into_iter()
                     .filter(|asset| {
                         !catalog.profiles.iter().any(|other| {
@@ -62,23 +49,63 @@ impl ModelRemoval {
                         })
                     })
                     .map(|asset| asset.file)
-                    .collect())
+                    .collect();
+                let unfinished = unfinished_downloads(catalog, profile, &files);
+                Ok(files.into_iter().chain(unfinished).collect())
             }
         }
     }
 }
 
+/// The other files of every profile that loses one of the `removed` files of `profile`. Such a
+/// profile has no finished file of its own, so only partial downloads can exist under these names.
+fn unfinished_downloads(
+    catalog: &Catalog,
+    profile: &ProviderProfile,
+    removed: &[String],
+) -> HashSet<String> {
+    catalog
+        .profiles
+        .iter()
+        .filter(|other| other.files.iter().any(|file| removed.contains(file)))
+        .flat_map(|other| &other.files)
+        .filter(|file| !profile.files.contains(file))
+        .cloned()
+        .collect()
+}
+
+/// Whether `file` is part of a model with several files of which something of its own is left.
+/// Files that only remain from models sharing them can go one by one.
+fn belongs_to_installation(catalog: &Catalog, root: &Path, file: &String) -> bool {
+    let only_in = |files: &[String], candidate: &String| {
+        catalog
+            .profiles
+            .iter()
+            .all(|profile| profile.files == files || !profile.files.contains(candidate))
+    };
+    catalog
+        .profiles
+        .iter()
+        .map(|profile| &profile.files)
+        .filter(|files| files.len() > 1 && files.contains(file))
+        .any(|files| {
+            files.iter().any(|candidate| {
+                (candidate == file || root.join(candidate).is_file()) && only_in(files, candidate)
+            })
+        })
+}
+
 /// The caller holds the Models permit across validation and deletion.
 pub fn remove_installed(
     db: &Database,
-    target: &ModelRemoval,
+    target: &ModelTarget,
     stop_engine: impl FnOnce(),
 ) -> Result<()> {
     let settings = db.settings()?;
     let catalog = catalog();
     let models_dir = Path::new(&settings.models_dir);
-    let files = target.files(&catalog, models_dir)?;
-    if matches!(target, ModelRemoval::Vision) {
+    let files = target.removable_files(&catalog, models_dir)?;
+    if matches!(target, ModelTarget::Vision) {
         db.set_vision_enabled(false)?;
         return remove_files(db, models_dir, files, || {});
     }
@@ -88,7 +115,7 @@ pub fn remove_installed(
             .iter()
             .any(|asset| files.contains(&asset.file)))
     };
-    if matches!(target, ModelRemoval::Profile { selection } if *selection == Selection::from_settings(&settings))
+    if matches!(target, ModelTarget::Profile { selection } if *selection == Selection::from_settings(&settings))
         || uses_files(&Selection::from_settings(&settings))?
     {
         return Err(message("model_remove_active"));

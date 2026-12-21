@@ -84,20 +84,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Releases build every platform. Update streams skip Linux CUDA and pull requests also skip macOS Intel.
+        # Releases build every platform. Update streams and pull requests skip Linux CUDA.
         include: >-
           ${{ fromJSON(github.event_name == 'release' && '[
             {"os":"macos-15","name":"macos-arm64","arch":"arm64","macos_min":"14.0"},
-            {"os":"macos-15-intel","name":"macos-x64","arch":"x64","macos_min":"13.3"},
             {"os":"windows-2022","name":"windows-x64","arch":"x64"},
             {"os":"ubuntu-22.04","name":"linux-x64","arch":"x64","linux_backend":"vulkan"},
             {"os":"ubuntu-22.04","name":"linux-x64-cuda","arch":"x64","linux_backend":"cuda"}
-          ]' || (github.event_name == 'schedule' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && '[
-            {"os":"macos-15","name":"macos-arm64","arch":"arm64","macos_min":"14.0"},
-            {"os":"macos-15-intel","name":"macos-x64","arch":"x64","macos_min":"13.3"},
-            {"os":"windows-2022","name":"windows-x64","arch":"x64"},
-            {"os":"ubuntu-22.04","name":"linux-x64","arch":"x64","linux_backend":"vulkan"}
-          ]' || github.event_name == 'pull_request' && '[
+          ]' || (github.event_name == 'schedule' || github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && '[
             {"os":"macos-15","name":"macos-arm64","arch":"arm64","macos_min":"14.0"},
             {"os":"windows-2022","name":"windows-x64","arch":"x64"},
             {"os":"ubuntu-22.04","name":"linux-x64","arch":"x64","linux_backend":"vulkan"}
@@ -149,7 +143,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake ninja-build curl unzip patchelf libwebkit2gtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev libssl-dev libvulkan-dev libfuse2 gstreamer1.0-plugins-base gstreamer1.0-plugins-good
+          sudo apt-get install -y build-essential g++-12 cmake ninja-build curl unzip patchelf libwebkit2gtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev libssl-dev libvulkan-dev libfuse2 gstreamer1.0-plugins-base gstreamer1.0-plugins-good
       - run: npm ci
       - name: Verify native build architecture
         run: node -e "if (process.arch !== '${{ matrix.arch }}') throw new Error('Wrong native runner architecture')"
@@ -157,11 +151,13 @@ jobs:
       - run: npm run test:desktop
       - run: cargo test --manifest-path src-tauri/Cargo.toml --locked
       - run: cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings
-      - name: Enable Magenta and AudioCraft for Apple Silicon preview builds
+      - name: Enable Magenta, AudioCraft and Flash for Apple Silicon preview builds
         if: env.SIGN_MACOS != 'true' && matrix.name == 'macos-arm64'
         run: |
           echo "MUSIC_GENERATOR_MAGENTA=1" >> "$GITHUB_ENV"
           echo "MUSIC_GENERATOR_AUDIOCRAFT=1" >> "$GITHUB_ENV"
+          echo "MUSIC_GENERATOR_FLASH=1" >> "$GITHUB_ENV"
+          echo "MUSIC_GENERATOR_FLASH_XCODE=/Applications/Xcode_26.3.app/Contents/Developer" >> "$GITHUB_ENV"
       - name: Space for the CUDA compiler and runtime libraries
         if: matrix.linux_backend == 'cuda'
         run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
@@ -186,15 +182,16 @@ jobs:
           RUNTIME_CACHE_KEY: ${{ steps.runtime-key.outputs.key }}
           RUNTIME_CACHE_HIT: ${{ steps.runtime-cache.outputs.cache-hit }}
         run: node scripts/desktop/cache-runtime.mjs restore
-      - name: Check whether the Linux engine needs compilation
-        id: linux-engine
-        if: runner.os == 'Linux' && steps.shared-runtime.outputs.restored != 'true'
-        run: node scripts/desktop/cache-runtime.mjs check-ace
-      - name: Pinned Vulkan SDK for Ubuntu 22.04
-        if: matrix.linux_backend == 'vulkan' && steps.linux-engine.outputs.build == 'true'
+      - name: Check which native engines need compilation
+        id: compilation
+        if: runner.os != 'macOS' && steps.shared-runtime.outputs.restored != 'true'
+        run: node scripts/desktop/cache-runtime.mjs check-compilation
+      - name: Pinned Vulkan SDK
+        if: steps.compilation.outputs.vulkan == 'true'
+        shell: bash
         run: bash scripts/desktop/prepare-vulkan.sh
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        if: matrix.linux_backend == 'cuda' && steps.linux-engine.outputs.build == 'true'
+        if: matrix.linux_backend == 'cuda' && steps.compilation.outputs.ace == 'true'
         with:
           path: .cache/desktop/cuda
           key: cuda-linux-x64-${{ hashFiles('models/cuda-linux.json', 'scripts/desktop/prepare-cuda.mjs') }}
@@ -270,14 +267,16 @@ jobs:
       matrix:
         include:
           - {os: macos-15, name: macos-arm64, arch: arm64, macos_min: '14.0'}
-          - {os: macos-15-intel, name: macos-x64, arch: x64, macos_min: '13.3'}
     runs-on: ${{ matrix.os }}
     env:
       DESKTOP_RUNNER: ${{ matrix.os }}
       MACOSX_DEPLOYMENT_TARGET: ${{ matrix.macos_min }}
       MUSIC_GENERATOR_REQUIRE_NOTARIZATION: ${{ github.event_name == 'release' && !github.event.release.prerelease }}
-      MUSIC_GENERATOR_MAGENTA: ${{ matrix.name == 'macos-arm64' && github.event_name != 'release' && '1' || '' }}
-      MUSIC_GENERATOR_AUDIOCRAFT: ${{ matrix.name == 'macos-arm64' && github.event_name != 'release' && '1' || '' }}
+      MUSIC_GENERATOR_MAGENTA: ${{ github.event_name != 'release' && '1' || '' }}
+      MUSIC_GENERATOR_AUDIOCRAFT: ${{ github.event_name != 'release' && '1' || '' }}
+      # Releases contain both Flash engines too.
+      MUSIC_GENERATOR_FLASH: '1'
+      MUSIC_GENERATOR_FLASH_XCODE: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -360,7 +359,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [macos-arm64, macos-x64, windows-x64, linux-x64, linux-x64-cuda]
+        target: [macos-arm64, windows-x64, linux-x64, linux-x64-cuda]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:

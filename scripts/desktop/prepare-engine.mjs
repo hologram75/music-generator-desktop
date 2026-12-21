@@ -7,7 +7,10 @@ import { prepareAudioCpp } from "./prepare-audio-cpp.mjs";
 import { prepareYue2 } from "./prepare-yue2.mjs";
 import yue2 from "../../models/yue2-runtime.json" with { type: "json" };
 import { preparePyTorch } from "./prepare-pytorch.mjs";
+import { preparePortableText2midi } from "./prepare-portable-text2midi.mjs";
 import { prepareMagenta, verifyMagenta } from "./prepare-magenta.mjs";
+import { prepareFlashMlx } from "./prepare-flash-mlx.mjs";
+import { prepareFlashRuntime } from "./prepare-flash-runtime.mjs";
 import { prepareAce } from "./prepare-ace.mjs";
 import { componentRecipes } from "./engine-recipes.mjs";
 import { reusableComponents, removeChangedComponents } from "./engine-components.mjs";
@@ -53,7 +56,12 @@ export async function prepareEngine() {
     if (!reusable.has("title")) await prepareTitle();
     if (recipes.yue2 && !reusable.has("yue2")) await prepareYue2(engineFolder, work);
     if (recipes["audio-cpp"] && !reusable.has("audio-cpp")) await prepareAudioCpp(engineFolder, cache, work);
-    if (recipes.pytorch && !reusable.has("pytorch")) await preparePyTorch(engineFolder);
+    if (recipes.pytorch && !reusable.has("pytorch")) {
+      if (platform === "macos") await preparePyTorch(engineFolder);
+      else await preparePortableText2midi(engineFolder, cache);
+    }
+    if (recipes["flash-mlx"] && !reusable.has("flash-mlx")) await prepareFlashMlx(engineFolder);
+    if (recipes["flash-runtime"] && !reusable.has("flash-runtime")) await prepareFlashRuntime(engineFolder);
     if (magenta && !validMagenta) {
       await prepareMagenta();
       await verifyMagenta();

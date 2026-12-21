@@ -4,7 +4,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { createMemoryHistory } from "@tanstack/react-router";
 import { DesktopApp, createAppRouter } from "./app";
 import { createAppQueryClient } from "./data";
-import { turbo } from "./models/model-fixtures";
+import { catalogWithFlash, turbo } from "./models/model-fixtures";
+import { flashSong } from "../flash/test-support";
 import { measuredBackend, setupFixture, standard } from "./setup/fixtures";
 import { setLang, t } from "../i18n.js";
 import source from "../../models/catalog.json";
@@ -498,7 +499,7 @@ it("previews the last five seconds before a manual cut in the library player", a
   const listen = remix.getByRole("button", { name: "Listen up to cut point" });
   fireEvent.click(listen);
   await waitFor(() => expect(waveform.play).toHaveBeenCalledWith(51.75, 56.75));
-  expect(mocks.invoke).toHaveBeenCalledWith("read_song_audio", { id: "take" });
+  expect(mocks.invoke).toHaveBeenCalledWith("read_song_audio", { id: "take", master: false });
   fireEvent.change(cut, { target: { value: "3" } });
   fireEvent.click(listen);
   expect(waveform.play).toHaveBeenLastCalledWith(0, 3);
@@ -1082,6 +1083,41 @@ it("opens the creator model chooser directly on the settings models page", async
   expect(screen.queryByRole("searchbox",{name:t("browser_search")})).toBeNull();
   expect(screen.getByRole("button",{name:t("settings_page_models")}).getAttribute("aria-current")).toBe("page");
   expect(screen.queryByRole("dialog",{name:t("picker_title")})).toBeNull();
+});
+
+it.each(["Create", "Remix"])("opens the engine settings from the update hint in %s", async area => {
+  firstRun = false;
+  const invoke = mocks.invoke.getMockImplementation()!;
+  mocks.invoke.mockImplementation(async (name, args) => {
+    const result = await invoke(name, args);
+    return name === "model_catalog" ? { ...result, ace_step_update_available: true } : result;
+  });
+  await mount();
+  const navigation = within(await screen.findByRole("navigation", { name: "Workspace" }));
+  fireEvent.click(navigation.getByRole("button", { name: area }));
+  const hint = (await screen.findAllByText(t("engine_update_hint"))).find(item => !item.closest("[hidden]"))!;
+  fireEvent.click(within(hint.parentElement!).getByRole("button", { name: t("settings_page_engines") }));
+  const dialog = within(await screen.findByRole("dialog", { name: t("settings_title") }));
+  expect(dialog.getByRole("button", { name: t("settings_page_engines") }).getAttribute("aria-current")).toBe("page");
+});
+
+it("opens the engine settings from the quality menu of a Flash song", async () => {
+  firstRun = false;
+  const model_selection = { provider: "ace-music-flash", synthesis: "ace-music-flash-native-4bit", language: "" };
+  const song = flashSong({ params: { ...flashSong().params, model_selection } });
+  const profiles = catalogWithFlash(null).profiles!.map(profile => ({ ...profile, engine_update_available: profile.selection.synthesis === model_selection.synthesis }));
+  const invoke = mocks.invoke.getMockImplementation()!;
+  mocks.invoke.mockImplementation(async (name, args) => {
+    if (name === "list_song_page") return { songs: [song], total: 1 };
+    const result = await invoke(name, args);
+    return name === "model_catalog" ? { ...result, profiles } : result;
+  });
+  await mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Render again in another quality" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: t("settings_page_engines") }));
+  const dialog = within(await screen.findByRole("dialog", { name: t("settings_title") }));
+  expect(dialog.getByRole("button", { name: t("settings_page_engines") }).getAttribute("aria-current")).toBe("page");
+  expect(screen.queryByRole("menu")).toBeNull();
 });
 
 it("opens general settings from the Creator's Expert Mode notice", async () => {

@@ -1,0 +1,41 @@
+const en = {
+  title: "Rearrange sections",
+  new_recording: "Move, repeat or remove sections. The entire song will be recorded again.",
+  order: "Order of the sections",
+  place: (name: string, place: number) => `${name}, position ${place}`,
+  moved: (name: string, place: number, count: number) => `${name} is now at position ${place} of ${count}.`,
+  removed: (name: string, count: number) => `${name} removed, ${count} sections left.`,
+  up: "Move up",
+  down: "Move down",
+  repeat: "Repeat",
+  remove: "Remove",
+  reset: "Restore original order",
+  apply: "Fill the form",
+  length: (time: string) => `Planned length: about ${time}`,
+  too_long: "This structure is longer than 10 minutes. Remove sections to continue.",
+  lyrics_follow: "The lyrics follow the new order. You can edit them in the form.",
+  lyrics_unclear: "The lyrics cannot be matched clearly to the sections and stay unchanged. Please adjust them in the form.",
+  song_title: (title: string) => `${title} (New structure)`,
+};
+
+const de: typeof en = {
+  title: "Songparts umstellen",
+  new_recording: "Verschiebe, wiederhole oder entferne Songparts. Der ganze Song wird neu aufgenommen.",
+  order: "Reihenfolge der Songparts",
+  place: (name, place) => `${name}, Position ${place}`,
+  moved: (name, place, count) => `${name} steht jetzt an Position ${place} von ${count}.`,
+  removed: (name, count) => `${name} entfernt, noch ${count} Songparts.`,
+  up: "Nach oben",
+  down: "Nach unten",
+  repeat: "Wiederholen",
+  remove: "Entfernen",
+  reset: "Ursprüngliche Reihenfolge",
+  apply: "Ins Formular übernehmen",
+  length: time => `Geplante Länge: etwa ${time}`,
+  too_long: "Dieser Aufbau ist länger als 10 Minuten. Entferne Songparts, um fortzufahren.",
+  lyrics_follow: "Der Liedtext folgt der neuen Reihenfolge. Du kannst ihn im Formular bearbeiten.",
+  lyrics_unclear: "Der Liedtext lässt sich den Songparts nicht eindeutig zuordnen und bleibt unverändert. Bitte passe ihn im Formular an.",
+  song_title: title => `${title} (Neuer Aufbau)`,
+};
+
+export const arrangeText = (language: string) => language === "de" ? de : en;

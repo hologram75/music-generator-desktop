@@ -30,14 +30,18 @@ pub(crate) async fn install(
 }
 
 pub(super) fn release_url(package: &Package) -> String {
-    // The portable Windows fork reuses the upstream stable engine. Its
-    // checksum and size are verified against the embedded package manifest.
-    let repo = if release().tag == "v0.3.0"
-        && package.file == "Music-Generator-Engine-ace-step-0.3.0-windows-x64.zip"
-    {
-        "rabbitfiremediacreation/music-generator-desktop"
-    } else {
-        crate::updates::RELEASE_REPOSITORY
+    // Fork builds can embed the upstream Windows manifest. Downloads are
+    // verified against the checksum and size in that manifest.
+    let repo = match (release().tag.as_str(), package.file.as_str()) {
+        ("v0.3.0", "Music-Generator-Engine-ace-step-0.3.0-windows-x64.zip")
+        | (
+            "v0.5.0",
+            "Music-Generator-Engine-ace-step-0.5.0-windows-x64.zip"
+            | "Music-Generator-Engine-audio-cpp-0.5.0-windows-x64.zip"
+            | "Music-Generator-Engine-yue2-0.5.0-windows-x64.zip"
+            | "Music-Generator-Engine-text2midi-0.5.0-windows-x64.zip",
+        ) => "rabbitfiremediacreation/music-generator-desktop",
+        _ => crate::updates::RELEASE_REPOSITORY,
     };
     format!(
         "https://github.com/{repo}/releases/download/{}/{}",

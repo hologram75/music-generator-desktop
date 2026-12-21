@@ -1,0 +1,153 @@
+//! Turns one finished song file into its master.
+use super::{
+    audio::{Block, Sink, Source},
+    chain::{Pass, Stage},
+    level::{self, Depth},
+    plan,
+    profile::{Meter, Profile},
+    store::{Outcome, Reach},
+    tracks,
+    work::Work,
+    Options, Spectral, Treatment, Way,
+};
+use crate::{error::Result, stems::wave::WaveFormat};
+use std::path::Path;
+
+/// How often a master reads the whole song before it limits it: to measure it and to correct it.
+const PASSES: u64 = 2;
+/// Deeper limiting of the loudest hundredth of a song is likely heard as distortion or pumping.
+const AUDIBLE_LIMITING_DB: f64 = 8.0;
+/// A single peak lowered deeper than this is likely heard as a dulled or distorted hit.
+const AUDIBLE_PEAK_DB: f64 = 15.0;
+/// A loudness target counts as reached this close, in LU.
+const REACHED_LU: f64 = 0.5;
+
+pub(crate) struct Measured {
+    pub(super) before: Profile,
+    pub(super) after: Profile,
+    pub(super) depth: Depth,
+    /// What the separated tracks got, if there were any.
+    pub(super) treatment: Option<Treatment>,
+}
+
+impl Measured {
+    /// What the library keeps about the finished master.
+    pub(crate) fn outcome(&self, options: Options, way: Way) -> Outcome {
+        Outcome {
+            options,
+            way,
+            loudness_before: self.before.loudness,
+            loudness_after: self.after.loudness,
+            true_peak: Some(self.after.true_peak),
+            limiting: Some(self.depth.usual),
+            deepest: Some(self.depth.deepest),
+            audible: self.depth.usual > AUDIBLE_LIMITING_DB || self.depth.deepest > AUDIBLE_PEAK_DB,
+            reach: self.reach(options),
+            treatment: self.treatment,
+        }
+    }
+
+    /// How the master ended up against its loudness target. Silence and audio too quiet to
+    /// measure never reach one.
+    fn reach(&self, options: Options) -> Option<Reach> {
+        let target = options.loudness.level()?.loudness;
+        let capped = self.depth.usual >= level::MOST_LIMITING_DB - REACHED_LU / 10.0;
+        Some(match self.after.loudness {
+            Some(loudness) if (loudness - target).abs() <= REACHED_LU => Reach::Reached,
+            Some(loudness) if loudness < target && capped => Reach::Capped,
+            _ => Reach::Missed,
+        })
+    }
+}
+
+/// Correct the sound, then set loudness and peaks. With `tracks`, a folder with the separated
+/// tracks of the song, they are filtered and mixed first. The plan always follows the original,
+/// so it does not work against a mix the listener has chosen. `folder` receives the files in between.
+pub(crate) fn render(
+    source: &Path,
+    tracks: Option<&Path>,
+    folder: &Path,
+    target: &Path,
+    options: Options,
+    work: &Work,
+) -> Result<Measured> {
+    let Source { frames, rate, .. } = Source::open(source)?;
+    let treating = tracks.map(|tracks| tracks::frames(tracks, frames));
+    work.expect(frames * (PASSES + level::passes(options)) + treating.transpose()?.unwrap_or(0));
+    let rate = f64::from(rate);
+    let before = measure(source, work)?;
+    let treated = tracks
+        .map(|tracks| tracks::treat(source, tracks, folder, options, work))
+        .transpose()?;
+    let (treated, treatment) = treated.unzip();
+    let stages = shaping(&before, options, treated.is_some(), rate);
+    let shaped = folder.join("shaped.wav");
+    let input = treated.as_deref().unwrap_or(source);
+    let profile = run(input, stages, Some((&shaped, WaveFormat::Float32)), work)?;
+    let (after, depth) = level::limit(&shaped, target, &profile, options, work)?;
+    Ok(Measured {
+        before,
+        after,
+        depth,
+        treatment,
+    })
+}
+
+/// The stages for the sound of the whole song. Treated tracks already had their spectral filter.
+pub(super) fn shaping(
+    before: &Profile,
+    options: Options,
+    treated: bool,
+    rate: f64,
+) -> Vec<Box<dyn Stage>> {
+    let spectral = if treated {
+        Spectral::Off
+    } else {
+        options.spectral
+    };
+    plan::stages(
+        before,
+        Options {
+            spectral,
+            ..options
+        },
+        rate,
+    )
+}
+
+pub(super) fn measure(source: &Path, work: &Work) -> Result<Profile> {
+    run(source, Vec::new(), None, work)
+}
+
+/// Send a file through the stages, measure the result and optionally write it.
+pub(super) fn run(
+    source: &Path,
+    stages: Vec<Box<dyn Stage>>,
+    target: Option<(&Path, WaveFormat)>,
+    work: &Work,
+) -> Result<Profile> {
+    let Source {
+        frames,
+        rate,
+        channels,
+        ..
+    } = Source::open(source)?;
+    let mut pass = Pass::open(source, stages, work)?;
+    let mut meter = Meter::new(f64::from(rate), channels);
+    let mut sink = target
+        .map(|(path, format)| Sink::create(path, format, frames, rate, channels))
+        .transpose()?;
+    let mut block = Block::new();
+    loop {
+        pass.read(&mut block)?;
+        if block.is_empty() {
+            break;
+        }
+        meter.add(&block);
+        if let Some(sink) = &mut sink {
+            sink.write(&block)?;
+        }
+    }
+    sink.map_or(Ok(()), Sink::finish)?;
+    Ok(meter.finish())
+}

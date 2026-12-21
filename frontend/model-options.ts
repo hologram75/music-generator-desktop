@@ -1,4 +1,5 @@
 import { allowedProfiles, modelAllowed, modelLabel } from "./expert-mode";
+import { isOfferedProfile } from "./flash/profile";
 import type { CatalogModel, CatalogProfile, ModelCatalog, ModelSelection } from "./types";
 
 export function modelProfile(catalog: ModelCatalog, selection: ModelSelection): CatalogProfile | undefined {
@@ -9,7 +10,13 @@ export function modelProfile(catalog: ModelCatalog, selection: ModelSelection): 
 export function hasModelEngine(catalog: ModelCatalog, selection: ModelSelection): boolean {
   if (selection.provider === "ace-step") return catalog.ace_step_available !== false;
   const metadata = modelProfile(catalog, selection);
-  return metadata ? metadata.engine_installed !== false : catalog.ace_step_available === undefined;
+  return metadata ? isOfferedProfile(metadata, catalog.hardware.platform) : catalog.ace_step_available === undefined;
+}
+
+/** Whether the installed engine of this model is older than the one the app was built with. */
+export function hasEngineUpdate(catalog: ModelCatalog, selection: ModelSelection): boolean {
+  if (selection.provider === "ace-step") return catalog.ace_step_update_available === true;
+  return modelProfile(catalog, selection)?.engine_update_available === true;
 }
 
 export function profileModels(catalog: ModelCatalog, selection: ModelSelection): CatalogModel[] {

@@ -6,15 +6,17 @@ import { waitForPaint } from "../startup-paint";
 import { selectionFromSettings } from "../creator-models";
 import { allowedProfiles, modelAllowed } from "../expert-mode";
 import type { StemJob } from "../stems";
-import type { Bootstrap, ModelSelection, Song } from "../types";
+import type { Bootstrap, ModelSelection, ReuseFocus, Song } from "../types";
 import { I18nProvider, useI18n } from "./i18n";
 import { bootstrapQuery, startupAttempt, queryKeys, settingsQuery } from "./data";
 import { EventBridge } from "./events";
 import { DesktopFrame, useDesktopFrame } from "./desktop";
 import { AppFailureProvider, RegionBoundary, RouteFailure, useAppFailures } from "./app-failures";
+import { FlashSections } from "../flash/FlashSections";
 import { Header } from "./Header";
 import { useReferenceAudio } from "./audio/useReferenceAudio";
 import { Library } from "./library/Library";
+import { useLibraryVersion } from "../mastering/useLibraryVersion";
 import { Player, PlayerProvider, usePlayer } from "./player";
 import { GenerationAdmissionProvider } from "./generation/admission";
 import { GenerationForm } from "./generation/GenerationForm";
@@ -22,6 +24,7 @@ import { RemixForm } from "./generation/RemixForm";
 import { useRemixModels } from "./generation/remix-models";
 import { WorkspaceNavigation, type WorkspaceMode } from "./WorkspaceNavigation";
 import { ForestSparkles } from "./ForestSparkles";
+import { CyberScene } from "./cybertek/CyberScene";
 import { QueueView } from "./QueueView";
 import { ModelControls } from "./models/ModelControls";
 import { ModelPickerBar } from "./models/ModelPickerBar";
@@ -63,6 +66,7 @@ function SetupScene(){const scene=useContext(SceneContext)!;return <SetupScreen 
 function DesktopShell(){
   const {t}=useI18n();
   const { song: currentSong } = usePlayer();
+  useLibraryVersion();
   const client=useQueryClient(),navigate=useNavigate(),path=useRouterState({select:state=>state.location.pathname});
   const { report, markStarted, isStarted } = useAppFailures();
   const { closingAccepted, registerFlush, setStudioControls, setMixerDirty, leaveMixer } = useDesktopFrame();
@@ -73,7 +77,7 @@ function DesktopShell(){
   const [folder,setFolder]=useState(()=>stored("folder","")),[settingsOpen,setSettingsOpen]=useState(false),[settingsBusy,setSettingsBusy]=useState(false);
   const [settingsFailed, setSettingsFailed] = useState(false);
   const [settingsPage,setSettingsPage]=useState<{page:SettingsPage}>({page:"generation"}),[requestedModel,setRequestedModel]=useState<ModelSelection|null>(null);
-  const [reuse,setReuse]=useState<{song:Song;revision:number}>(),[analysis,setAnalysis]=useState<{values:Record<string,unknown>;microphone:boolean;revision:number}>(),[recommendedSteps,setRecommendedSteps]=useState<{steps:number;revision:number}>();
+  const [reuse,setReuse]=useState<{song:Song;revision:number;focus?:ReuseFocus}>(),[analysis,setAnalysis]=useState<{values:Record<string,unknown>;microphone:boolean;revision:number}>(),[recommendedSteps,setRecommendedSteps]=useState<{steps:number;revision:number}>();
   const [mode, setMode] = useState<WorkspaceMode>("create");
   const [remixSource, setRemixSource] = useState<{ song: Song; revision: number; action?: "extend" | "reuse" }>();
   const [remixChoice, setRemixChoice] = useState<ModelSelection>();
@@ -245,13 +249,14 @@ function DesktopShell(){
     <WorkspaceNavigation mode={activeMode} active={studio} onChange={navigateWorkspace} onSettings={()=>openSettings()}/>
     <div className="workspace-content">
     <ForestSparkles/>
+    <CyberScene/>
     <main id="studio" hidden={!studioVisible} inert={closingAccepted || !studioVisible}>
       <div className={`wrap ${layout!=="stack"?"side":""}`}>
         {studio && mode !== "mix" && <Header selection={selection} reference={reference} brandOnly={mode === "remix"}
           blocked={blocked||closingAccepted} onAnalysis={(values,microphone)=>setAnalysis({values,microphone,revision:++intentRevision.current})}/>}
         <section className="card generation-card min-h-0" aria-labelledby="genHeading" hidden={mode !== "create"}>
           <h2 id="genHeading" className="sr-only">{t("gen_heading")}</h2>
-          <ModelControls selection={selection} selectionRevision={reuse?.revision} onSelectionChange={selectModel} onManage={manage} onOpenSettings={openModelSettings} onOpenManager={openModelSettings} onOpenEngines={()=>openSettings("engines")} onOpenExpertSettings={()=>openSettings("general")} onReady={modelsInitialized}/>
+          <ModelControls selection={selection} selectionRevision={reuse?.revision} onSelectionChange={selectModel} onManage={manage} onOpenSettings={openModelSettings} onOpenManager={openModelSettings} onOpenEngines={()=>openSettings("engines")} onOpenExpertSettings={()=>openSettings("general")} onOpenInstalled={section=>openSettings(section==="music"?"models":"llm")} onReady={modelsInitialized}/>
           <GenerationForm selection={selection} reference={reference} onSelectionChange={selectModel} settingsBlocked={blocked||closingAccepted||mode!=="create"} modelAllowed={allowed} folderId={folder} reuse={reuse} analysis={analysis} recommendedSteps={recommendedSteps} onReady={formInitialized} onPreferencesFlush={registerFlush}/>
         </section>
         <section className="card generation-card min-h-0" aria-labelledby="remix-heading" hidden={mode !== "remix"}>
@@ -261,7 +266,7 @@ function DesktopShell(){
             onChange={value => {
               const next = remixModels.options.find(option => option.value === value);
               if (next) { intentRevision.current++; setRemixChoice(next.selection); }
-            }} onManage={() => openModelSettings(remixSelection)} />
+            }} onManage={() => openModelSettings(remixSelection)} onOpenEngines={()=>openSettings("engines")} />
           {remixModels.error
             ? <ErrorState error={remixModels.error} retry={() => void remixModels.retry()} />
             : !remixSelection && !remixModels.loading && <p className="small" role="status">{t("remix_ace_required")}</p>}
@@ -271,16 +276,16 @@ function DesktopShell(){
             blocked={blocked || closingAccepted || mode !== "remix"}/>
         </section>
         <RegionBoundary area="library" onRetry={reloadLibrary}>
-          <Library folder={folder} onFolderChange={setFolderChoice} selection={selection} onReuse={song=>{
+          <Library folder={folder} onFolderChange={setFolderChoice} selection={selection} onReuse={(song,focus)=>{
             if (song.params.remix) return remixSong(song, "reuse");
-            setReuse({song,revision:++intentRevision.current});
+            setReuse({song,focus,revision:++intentRevision.current});
             changeMode("create");
-          }} onRemix={remixSong} onReady={libraryInitialized} onError={libraryFailed} onCoverModels={() => openSettings("cover_art")} onStems={request=>leaveMixer(()=>{
+          }} onRemix={remixSong} onReady={libraryInitialized} onError={libraryFailed} onCoverModels={() => openSettings("cover_art")} onSeparationModels={() => openSettings("stems")} onOpenEngines={() => openSettings("engines")} onStems={request=>leaveMixer(()=>{
             setMixerJob(null);
             setStemStudio(request);
           })}/>
         </RegionBoundary>
-      </div><Player mixerOpen={mixVisible}/>
+      </div><Player mixerOpen={mixVisible}><FlashSections/></Player>
     </main>
     {queueVisible && <QueueView onModels={()=>openSettings("models")} onEngines={()=>openSettings("engines")}/>}
     {mixSong && <main className="mixer-view" hidden={!originalMixVisible} inert={closingAccepted || !originalMixVisible}>
@@ -298,7 +303,7 @@ function DesktopShell(){
     {mixerJob&&<main id="stem-mixer-view" className="mixer-view" hidden={!mixVisible || Boolean(mixerPreview)} inert={closingAccepted || !mixVisible || Boolean(mixerPreview)}>
       <RegionBoundary area="mixer" key={mixerJob.id}>
         <StemMixer job={mixerJob} active={mixVisible && !mixerPreview} onBack={showMixProjects}
-          onClose={closeMixer} onOpenProject={openMixerProject} onOpenModels={openModelSettings}
+          onClose={closeMixer} onOpenProject={openMixerProject} onOpenModels={openModelSettings} onOpenEngines={()=>openSettings("engines")}
           onDirtyChange={setMixerDirty}
           onNewSeparation={()=>setMixerSeparation({source:mixerJob.source,folder:mixerJob.request.folder_id??undefined})}/>
       </RegionBoundary>

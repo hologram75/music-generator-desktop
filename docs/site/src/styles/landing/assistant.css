@@ -1,0 +1,12 @@
+.conversation blockquote { position: relative; margin: 0; padding: clamp(1.4rem, 3vw, 2.6rem); background: var(--b); color: #0a0710; clip-path: var(--cut); font: 700 clamp(1.6rem, 2.9vw, 2.8rem)/1.15 var(--display); font-stretch: 85%; letter-spacing: -.01em; }
+.conversation ol { margin: 0; padding: clamp(1.2rem, 2.4vw, 2.2rem); background: #0a0812eb; list-style: none; }
+.conversation li { position: relative; padding: .7rem 0 .7rem 1.8rem; border-left: 2px solid color-mix(in srgb, var(--a) 50%, transparent); }
+.conversation li::before { content: ""; position: absolute; left: -.42rem; top: 1.15rem; width: .7rem; height: .7rem; border-radius: 50%; background: var(--a); box-shadow: 0 0 .8rem var(--a); }
+.conversation code { color: var(--b); font: 600 1.1rem/1.5 ui-monospace, monospace; }
+.conversation small { margin-left: .5rem; color: var(--muted); font: .875rem/1.5 ui-monospace, monospace; }
+.conversation span { display: block; }
+@media (min-width: 60rem) {
+  .assistant-feature .shell { grid-template: "figure title" "window text" / minmax(0, 1.25fr) minmax(0, 1fr); }
+  .assistant-feature h2 { justify-self: end; align-self: center; width: 135%; z-index: 1; text-align: right; }
+  .assistant-feature .resident { justify-self: start; }
+}

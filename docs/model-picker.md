@@ -1,6 +1,8 @@
 # ModelPicker
 
-The Creator view has a model drop-down for recommended Standard/XL profiles and displays the automatically assigned language model. **Settings → Models → Music generation** lists installed music models, their roles, sizes and verification status. Verified compatible profiles can be activated from the music model list without downloading. **Settings → Models → Text & images** shows language, embedding, title and scene analysis models. **Add model** opens extended selection, verification and downloads in an additional dialog above Settings. **Choose models** in the Creator opens the settings page with the requested profile ready for the add dialog. ACE-Step provides the starter profiles. The picker checks each optional profile's native runtime and hardware requirements before activation. See [Mimetic A0](mimetic-a0.md) for the short-clip profile.
+The Creator view has a model drop-down for recommended Standard/XL profiles and displays the automatically assigned language model. **Settings → Models → Music generation** lists installed music models, their roles, sizes and verification status. Profiles with the same files share one entry, such as both engines of ACE Music v1 Flash for each quantization. The app refuses to delete single files of an installed multi-file model. Verified compatible profiles can be activated from the music model list without downloading. **Settings → Models → Text & images** shows language, embedding, title and scene analysis models. **Add model** opens extended selection, verification and downloads in an additional dialog above Settings. **Choose models** in the Creator opens the settings page with the requested profile ready for the add dialog. ACE-Step provides the starter profiles. The picker checks each optional profile's native runtime and hardware requirements before activation. See [Mimetic A0](mimetic-a0.md) for the short-clip profile.
+
+Checksum proofs belong to a path, size and modification time. Models copied to another place outside the app therefore show **Verification needed**. **Verify** in their row of the installed models reads the local files and compares their checksums. It downloads nothing, keeps the selected model and can be cancelled. Files that already passed are not read again. Damaged or missing files are named and never deleted. ACE Music v1 Flash still needs the accepted license first. When checking the local files would add an entry to the drop-down, the Creator shows a hint below it that opens the matching list. Models without an engine, outside the current mode, above the memory limit or with missing files do not trigger the hint. **Add model** is locked during a check because both share one progress display. Unverified models stay out of the drop-down, and the app never starts a check by itself.
 
 **Music from images** is off by default. Choose **Install and enable** to download the two [Qwen3-VL 2B files](https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct-GGUF) into `vision/` in the selected model folder. The app checks both files against the sizes and SHA-256 values in `models/vision-model.json`. A cancelled download can resume. Disabling analysis keeps the files for offline reactivation. The installed models table groups both files and any partial downloads in one removable entry. Removing it also disables analysis. These controls are independent of music profile selection. See [Music from images](desktop.md#music-from-images) for the workflow.
 
@@ -8,7 +10,7 @@ The additional downloader dialog uses a split catalog and detail view. Search an
 
 **Hardware test in setup wizard…** on the settings models page opens the full setup flow for storage locations, model downloads and a function test. Completing the wizard activates a recommended Standard or XL starter profile; use the settings models page for regular model changes.
 
-Install the engine you need under **Settings → Models → Engines**, then open **Settings → Models → Music generation → Add model**. The Creator and model picker only offer profiles whose engine is installed. Cached weights can still be managed from the installed-model inventory.
+Install the engine you need under **Settings → Models → Engines**, then open **Settings → Models → Music generation → Add model**. The Creator and model picker only offer profiles whose engine is installed. If the engine of the selected model is outdated, a hint below the drop-down leads to its [update](desktop.md#settings-and-remote-access). Cached weights can still be managed from the installed-model inventory.
 
 ## Simple selection and Expert Mode
 
@@ -71,6 +73,23 @@ For new Hugging Face files, the estimate adjusts for the size of the replacement
 | MusicGen Small and MAGNeT Small | 9 and 10 GiB | [30-second CPU peak RSS](qa/issue-132/README.md#offline-inference) plus headroom |
 | Magenta RealTime 2 Small and Mimetic A0 | 6 and 8 GiB | [Magenta recorder RSS](magenta-realtime-2.md#hardware-acceptance), [Mimetic process footprint](mimetic-a0.md), and runtime headroom |
 | Text2midi and DiffRhythm 2 | 4 and 20 GiB | Provisional estimates from the local weight sets and runtime buffers. The DiffRhythm 2 evaluation target asks for 15 GiB RAM and 7.5 GiB VRAM. [DiffRhythm 2 hardware test scope](qa/issue-131/README.md) |
+
+## Windows and Linux targets
+
+HeartMuLa, Stable Audio 3, MuLaCover and YuE2 run on Windows x64 and Linux x64 through Vulkan, Text2midi runs on the CPU. These targets are enabled without hardware acceptance: CI builds the engines, starts them and checks their libraries on runners without a GPU. No song has been generated there yet. Reports with the operating system, graphics card, model and the matching file from the `logs` folder are welcome.
+
+The catalog asks for a dedicated graphics card. Its limits are calculated from the estimates above, with a small tolerance because a 12 GB card reports slightly less than 12 GiB.
+
+| Profiles | Graphics memory | RAM |
+| --- | ---: | ---: |
+| Stable Audio 3 Small (music and effects) | 6 GB | 16 GB |
+| Stable Audio 3 Medium Q8_0; YuE2 Q5_K_M, Q6_K and Q8_0 | 8 GB | 16 GB |
+| Stable Audio 3 Medium F16 and Safetensors; YuE2 BF16; HeartMuLa Q8_0; MuLaCover Q8_0 | 12 GB | 16 GB |
+| HeartMuLa F16; MuLaCover F16 | 16 GB | 16 GB |
+| HeartMuLa F32 | 24 GB | 32 GB |
+| Text2midi | none | 8 GB |
+
+With several graphics adapters, the app selects the first dedicated card from the Vulkan device list. Set `GGML_VK_VISIBLE_DEVICES` to a device number before starting the app to choose another one. Vulkan may move short memory peaks to system RAM, which is slower than ending with an out-of-memory error but keeps the job alive. The Linux CUDA edition uses Vulkan for these models as well.
 
 ## Screenshots of the Creator and Settings flows
 
@@ -197,7 +216,7 @@ MusicGen Small and MAGNeT Small 30s are optional text-to-music profiles in the A
 
 ## Text2midi
 
-Install the shared **PyTorch** engine from **Settings → Models → Engines** on Apple Silicon. Then choose **Text2midi** in the add-model catalog, where you can review the model sources, file sizes, checksums and usage terms. Download the models or verify a local copy using the listed file paths. The studio uses a text prompt and the library provides a separate MIDI result with `.mid` export. [Text2midi setup and verification](../scripts/desktop/text2midi-runtime/README.md)
+Install the engine from **Settings → Models → Engines**: the shared **PyTorch** engine on Apple Silicon, or **Text2midi** on Windows and Linux. Then choose **Text2midi** in the add-model catalog, where you can review the model sources, file sizes, checksums and usage terms. Download the models or verify a local copy using the listed file paths. The studio uses a text prompt and the library provides a separate MIDI result with `.mid` export. [Text2midi setup and verification](../scripts/desktop/text2midi-runtime/README.md)
 
 ## Downloads and persistence
 

@@ -1,14 +1,22 @@
-import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
+import { mockConvertFileSrc, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import catalog from "../models/catalog.json";
 import { bundledProfile } from "./expert-mode";
 import { ACE_STEP_ABILITIES } from "./generation-limits";
 import { setupFixture, standard } from "./react/setup/fixtures";
 import { previewLoraSuggestions } from "./browser-preview-loras";
-import type { Filter, GenerationFormPreferences, GenerationPolicy, HuggingFaceCandidate, HuggingFacePin, ModelRemoval, ModelSelection, Settings, SettingsPatch, Song } from "./types";
+import { previewFlashImport, previewFlashLoras, previewFlashStatus, previewFlashTerms } from "./browser-preview-flash";
+import { previewContinuation, previewFlashSongs, previewMaster, previewParts, previewScore, previewSections, previewTreatment } from "./browser-preview-songs";
+import { previewAudio, previewPassage } from "./browser-preview-audio";
+import { songDuration } from "./song-result";
+import { isMastering } from "./mastering/song";
+import type { MasterOptions } from "./mastering/types";
+import type { Filter, GenerationFormPreferences, GenerationPolicy, HuggingFaceCandidate, HuggingFacePin, ModelTarget, ModelSelection, Settings, SettingsPatch, Song } from "./types";
 
 export function installBrowserPreview() {
   const hardware = { ...setupFixture.hardware, ram_bytes: 128 * 1024 ** 3, gpu: "Metal", cpu_only: false };
-  const profiles = catalog.profiles.map(profile => ({ ...profile, available: true, engine_installed: true }));
+  const profiles = catalog.profiles.map(profile => ({ ...profile, ...(profile.capabilities.flash_options
+    ? { available: false, engine_installed: false, unavailable_reason: "flash_consent_required" }
+    : { available: true, engine_installed: true }) }));
   const recommendations = catalog.basic_models.synthesis.map(synthesis => ({ ...standard, synthesis }));
   const [, owner, repository, , revision] = new URL(catalog.base_url).pathname.split("/");
   const discovery = catalog.models.flatMap((model): HuggingFaceCandidate[] => {
@@ -22,12 +30,13 @@ export function installBrowserPreview() {
       selection: profile, provider: model.provider, role: model.role, family: model.family, precision: model.precision,
     }];
   });
-  let settings: Settings = { ...setupFixture.settings, setup_complete: true, expert_mode: true, recommended_profiles: recommendations };
+  let settings: Settings = { ...setupFixture.settings, setup_complete: true, expert_mode: true, mp3_available: true, recommended_profiles: recommendations };
   let huggingFaceTokenConfigured = false;
   let preferences: GenerationFormPreferences = { duration: 90, bpm: 0, inference_steps: 30, lm_temperature: 1.2, variants: 2 };
   let selection = standard;
+  let loras = [...previewFlashLoras];
   const removedModels = new Set<string>();
-  const songs: Song[] = [
+  const missing: Song[] = [
     { id: "preview-1", title: "Night Train", caption: "A mellow jazz trio with brushed drums", favorite: true },
     { id: "preview-2", title: "First Light", caption: "Ambient synths and soft piano", favorite: false },
   ].map(song => ({
@@ -36,6 +45,17 @@ export function installBrowserPreview() {
     seed: 42, params: { prompt: song.caption, duration: 30, model_selection: standard },
     result_meta: null, file: null, audio_missing: true, folder_id: null, path: null,
   }));
+  const songs = [...previewFlashSongs, ...missing];
+  function getSong(id: unknown) {
+    const song = songs.find(item => item.id === id);
+    if (!song) throw new Error("Song not found");
+    return song;
+  }
+
+  function replaceSong(song: Song) {
+    songs[songs.findIndex(item => item.id === song.id)] = song;
+    return song;
+  }
 
   function listSongs(filter: Filter = {}) {
     const query = filter.q?.trim().toLowerCase();
@@ -47,6 +67,7 @@ export function installBrowserPreview() {
   }
 
   mockWindows("main");
+  mockConvertFileSrc("macos");
   mockIPC((command, payload) => {
     const args = (payload ?? {}) as Record<string, unknown>;
     switch (command) {
@@ -69,7 +90,9 @@ export function installBrowserPreview() {
         const profile = bundledProfile((args.selection as ModelSelection | null) ?? selection);
         return {
           backend: "gpu", detected_backend: "metal", cpu_iteration_behavior: settings.cpu_iteration_behavior,
-          recommended_steps: 30, defaults: preferences, available: true, capabilities: profile?.capabilities ?? ACE_STEP_ABILITIES,
+          recommended_steps: 30, defaults: preferences, available: !profile?.capabilities.flash_options,
+          unavailable_reason: profile?.capabilities.flash_options ? "flash_consent_required" : undefined,
+          capabilities: profile?.capabilities ?? ACE_STEP_ABILITIES,
         } satisfies GenerationPolicy;
       }
       case "health": {
@@ -82,23 +105,90 @@ export function installBrowserPreview() {
         const offset = Number(args.offset);
         return { songs: matching.slice(offset, offset + Number(args.limit)), total: matching.length };
       }
-      case "get_song": return songs.find(song => song.id === args.id);
+      case "get_song": return getSong(args.id);
+      case "read_song_audio": return previewAudio(songDuration(getSong(args.id)) ?? 0);
+      case "export_file": return false;
       case "list_folders": return { folders: [], all: songs.length, none: songs.length };
-      case "queue": return { running: [], queued: 0, active: false, progress: null, library: { count: songs.length, bytes: 0 } };
+      case "queue": {
+        const rendering = songs.find(song => song.renditions?.some(item => item.status === "running"));
+        const running = rendering ? [{ id: "demo-ultra", caption: rendering.title, message: null, kind: "quality" }] : [];
+        const progress = rendering ? { job_id: "demo-ultra", phase: "generation", sequence: 1, elapsed_seconds: 45,
+          step: 42, total_steps: 100, overall_percent: 42, estimated_remaining_seconds: 62 } : null;
+        return { running, queued: 0, active: Boolean(rendering), progress, library: { count: songs.length, bytes: 0 } };
+      }
       case "engine_package_status":
         return [{ id: "ace-step", bytes: 0, installed: true, update_available: false, install_command: null }];
+      case "flash_live": return null;
+      case "flash_sections": return previewSections(String(args.id));
+      case "flash_score_parts": return previewParts(String(args.id));
+      case "flash_arrange_score": return previewScore(String(args.id), args.order as number[]);
+      case "flash_continuation": return previewContinuation(getSong(args.id));
+      case "flash_select_quality": {
+        const song = getSong(args.id), steps = Number(args.steps), file = `${song.id}-${steps}.wav`;
+        const selected = { ...song, file, path: `/preview/${file}`, params: { ...song.params, inference_steps: steps } };
+        songs[songs.indexOf(song)] = selected;
+        return selected;
+      }
+      case "select_master":
+        return replaceSong({ ...getSong(args.id), master_active: Boolean(args.master) });
+      case "master_song": {
+        const song = getSong(args.id), options = args.options as MasterOptions, finished = previewMaster(options);
+        replaceSong({ ...song, master: { ...finished, status: "separating", result: song.master?.result ?? null, finished_at: null } });
+        setTimeout(() => {
+          const latest = getSong(args.id);
+          if (latest.master?.status === "separating") replaceSong({ ...latest, master_active: true, master: finished });
+        }, 4000);
+        return undefined;
+      }
+      case "propose_master": return previewTreatment(getSong(args.id));
+      case "preview_master": return previewPassage(8);
+      case "cancel_master_preview": return null;
+      case "cancel_master": {
+        const song = songs.find(song => song.master?.id === args.id && isMastering(song));
+        if (!song?.master) return false;
+        replaceSong({ ...song, master: { ...song.master, status: "cancelled" } });
+        return true;
+      }
+      case "remove_master":
+        return replaceSong({ ...getSong(args.id), master: null });
+      case "stem_models":
+        return { models: [{ id: "htdemucs", status: "ready" }] };
+      case "flash_cancel_rerender": {
+        const index = songs.findIndex(song => song.renditions?.some(item => item.id === args.id));
+        if (index < 0) return false;
+        const song = songs[index];
+        songs[index] = { ...song, renditions: song.renditions?.filter(item => item.id !== args.id) };
+        return true;
+      }
+      case "flash_rerender":
+      case "flash_accept_terms":
+        throw new Error("flash_consent_required");
+      case "generate":
+        if ((args.request as Song["params"]).model_selection?.provider === "ace-music-flash") throw new Error("flash_consent_required");
+        throw new Error("Command unavailable in browser preview: generate");
+      case "flash_terms": return previewFlashTerms;
+      case "flash_status": return previewFlashStatus;
       case "model_catalog": {
         const titlePresent = !removedModels.has(setupFixture.title_model.file);
         return {
-          ...catalog, profiles, expert_mode: settings.expert_mode, selection, recommended_profiles: recommendations,
+          ...catalog, profiles, loras, expert_mode: settings.expert_mode, selection, recommended_profiles: recommendations,
           hardware, free_bytes: null, models_dir: settings.models_dir, busy: false,
           title_model: { ...setupFixture.title_model, verified: titlePresent, present: titlePresent, partial_bytes: 0 },
           models: catalog.models.map(model => {
-            const present = !removedModels.has(model.file);
+            const present = model.provider !== "ace-music-flash" && !removedModels.has(model.file);
             return { ...model, verified: present, present, partial_bytes: 0 };
           }),
         };
       }
+      case "import_flash_lora": {
+        const adapter = previewFlashImport(args.folder === true);
+        if (!adapter) return null;
+        if (!loras.some(item => item.id === adapter.id)) loras = [...loras, adapter];
+        return adapter.id;
+      }
+      case "remove_lora":
+        loras = loras.filter(adapter => adapter.id !== args.id);
+        return undefined;
       case "list_lora_suggestions":
         return previewLoraSuggestions(args.selection as ModelSelection);
       case "discover_hugging_face_models":
@@ -122,7 +212,7 @@ export function installBrowserPreview() {
         return window.confirm(String(args.message)) ? ok : cancel;
       }
       case "remove_model": {
-        const target = args.target as ModelRemoval;
+        const target = args.target as ModelTarget;
         if (target.kind === "vision") return;
         const files = target.kind === "file" ? [target.file] : catalog.profiles.find(({ selection }) =>
           selection.provider === target.selection.provider && selection.synthesis === target.selection.synthesis &&

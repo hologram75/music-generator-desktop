@@ -132,6 +132,8 @@ pub struct GenerateRequest {
     pub inference_options: crate::inference_options::InferenceOptions,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub yue2: Option<Yue2Options>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub flash: Option<crate::flash::FlashOptions>,
     pub group_id: Option<String>,
     pub folder_id: Option<String>,
 }
@@ -165,6 +167,7 @@ impl Default for GenerateRequest {
             cfg_scale: None,
             inference_options: Default::default(),
             yue2: None,
+            flash: None,
             group_id: None,
             folder_id: None,
         }
@@ -178,6 +181,10 @@ pub struct RemixOptions {
     pub source_song_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub extension: Option<ExtensionOptions>,
+    /// Set by the backend only. A stored `null` means that no other model is known, while songs
+    /// without the field were saved before origins existed.
+    #[serde(skip_deserializing)]
+    pub origin: Option<crate::remix_origin::RemixOrigin>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -254,6 +261,14 @@ pub struct Song {
     pub stem_mix_count: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stem_status: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub renditions: Vec<crate::renditions::Rendition>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub master: Option<crate::mastering::store::Master>,
+    #[serde(default)]
+    pub master_active: bool,
+    #[serde(skip)]
+    pub master_path: Option<String>,
     pub group_id: String,
     pub created_at: String,
     pub started_at: Option<String>,
@@ -287,6 +302,20 @@ fn is_zero(value: &u32) -> bool {
 impl Song {
     pub fn audio_path(&self) -> Option<&str> {
         self.path.as_deref().filter(|_| self.output_kind.is_audio())
+    }
+
+    /// Whether the song was requested without vocals, not merely whether they are hard to hear.
+    pub fn is_instrumental(&self) -> bool {
+        self.params["instrumental"] == true || self.lyrics.as_deref() == Some("[Instrumental]")
+    }
+
+    /// The version people hear and export. Everything that builds on a song uses the original.
+    pub fn listening_path(&self) -> Option<&str> {
+        let original = self.audio_path()?;
+        self.master_path
+            .as_deref()
+            .filter(|_| self.master_active)
+            .or(Some(original))
     }
 }
 

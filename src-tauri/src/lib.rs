@@ -16,6 +16,7 @@ pub mod engine;
 pub mod engine_packages;
 pub mod error;
 pub mod exports;
+mod flash;
 pub mod folder_grants;
 pub mod form_preferences;
 pub mod generation_limits;
@@ -31,6 +32,7 @@ pub mod library;
 mod lora;
 pub mod magnet;
 pub mod manifest;
+pub mod mastering;
 pub mod mcp;
 mod menu;
 mod model_commands;
@@ -41,10 +43,14 @@ pub mod phone_access;
 pub mod power;
 mod process_output;
 mod random_titles;
+pub mod redirection_guard;
 mod reference_audio;
+mod remix_origin;
+pub mod renditions;
 pub mod runtime;
 pub mod sandbox;
 pub mod setup;
+mod signal;
 mod startup;
 mod startup_windows;
 pub mod state;
@@ -247,6 +253,7 @@ pub fn run() {
             lora::commands::install_lora,
             lora::commands::install_curated_lora,
             lora::commands::remove_lora,
+            lora::local::import_flash_lora,
             model_commands::preview_models_folder,
             model_commands::change_models_folder,
             model_commands::hugging_face_token_status,
@@ -255,9 +262,35 @@ pub fn run() {
             model_commands::adopt_hugging_face_model,
             model_commands::use_models,
             model_commands::verify_imported_models,
+            model_commands::verify_installed_model,
             model_commands::select_models,
             model_commands::remove_model,
             model_commands::download_title_model,
+            mastering::commands::master_song,
+            mastering::commands::cancel_master,
+            mastering::commands::remove_master,
+            mastering::commands::select_master,
+            mastering::commands::preview_master,
+            mastering::commands::cancel_master_preview,
+            mastering::commands::propose_master,
+            flash::commands::flash_terms,
+            flash::commands::flash_accept_terms,
+            flash::commands::flash_reset_consent,
+            flash::commands::flash_status,
+            flash::commands::flash_install_runtime,
+            flash::commands::flash_verify_runtime,
+            flash::commands::flash_remove_runtime,
+            flash::commands::flash_clear_sessions,
+            flash::commands::flash_live,
+            flash::commands::flash_pcm,
+            flash::commands::flash_control,
+            flash::commands::flash_rerender,
+            flash::commands::flash_cancel_rerender,
+            flash::commands::flash_select_quality,
+            flash::commands::flash_sections,
+            flash::commands::flash_continuation,
+            flash::commands::flash_score_parts,
+            flash::commands::flash_arrange_score,
             vision::install::download_vision_model,
             vision::install::disable_vision_model,
             vision::suggest_music_from_images,

@@ -232,7 +232,7 @@ async fn midi_job_and_exports_preserve_the_composition_with_mp3_selected() {
     let song = db.song(&id).unwrap();
     assert_eq!(song.output_kind, OutputKind::Midi);
     assert_eq!(song.result_meta, Some(metadata));
-    assert!(db.read_song_audio(&id).is_err());
+    assert!(db.read_song_audio(&id, false).is_err());
     assert!(db.export_midi(&id, &source).is_err());
     assert!(db.export_midi(&id, &root.path().join("saved.wav")).is_err());
     let destination = root.path().join("saved.mid");
@@ -373,4 +373,42 @@ fn zip_export_with_only_the_destination_writable() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert_eq!(std::fs::read_dir(folder).unwrap().count(), 1);
+}
+
+#[tokio::test]
+async fn the_score_of_a_song_is_exported_as_midi_and_unreadable_ones_leave_no_file() {
+    let root = tempfile::tempdir().unwrap();
+    let db = Arc::new(Database::open(root.path()).unwrap());
+    let destination = root.path().join("score.mid");
+    let export_score = |meta: serde_json::Value| {
+        let id = db
+            .enqueue(&GenerateRequest {
+                prompt: "rain".into(),
+                ..Default::default()
+            })
+            .unwrap()
+            .remove(0);
+        db.claim_next().unwrap();
+        db.finish(&id, "song.wav", &meta).unwrap();
+        export(
+            db.clone(),
+            root.path().into(),
+            "score_midi".into(),
+            Some(id),
+            None,
+            destination.clone(),
+            CancellationToken::new(),
+        )
+    };
+    let score = |bar: &str| {
+        let score = format!("X:1\nM:4/4\nL:1/8\nQ:1/4=90\nK:C\n% verse\n{bar}|");
+        json!({"flash": {"score": score}})
+    };
+    let missing = export_score(json!({})).await.unwrap_err();
+    assert_eq!(missing.to_string(), "flash_score_missing");
+    let broken = export_score(score("CDE")).await.unwrap_err();
+    assert_eq!(broken.to_string(), "flash_score_bar:7:");
+    assert!(!destination.exists());
+    export_score(score("CDEFGABc")).await.unwrap();
+    assert!(std::fs::read(destination).unwrap().starts_with(b"MThd"));
 }

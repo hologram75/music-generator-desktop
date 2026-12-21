@@ -4,6 +4,7 @@ pub mod chat;
 mod chat_client;
 mod chat_policy;
 mod elicitation;
+mod explanation;
 mod library;
 mod native_tasks;
 mod operations;

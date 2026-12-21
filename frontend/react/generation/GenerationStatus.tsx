@@ -5,6 +5,15 @@ import type { JobProgress } from "../../types";
 import { queryKeys, queueQuery } from "../data";
 import { useI18n } from "../i18n";
 
+/** Use the queue snapshot until the first live update for this job arrives. */
+export function useJobProgress(id: string, snapshot?: JobProgress | null) {
+  const live = useQuery({
+    queryKey: queryKeys.progress, queryFn: async (): Promise<Record<string, JobProgress>> => ({}),
+    enabled: false, select: jobs => jobs[id],
+  }).data;
+  return live ?? (snapshot?.job_id === id ? snapshot : undefined);
+}
+
 /**
  * Reports whether any queued audio job runs (`active`) and whether that job is a song (`generating`),
  * so track separations and exports keep the UI busy without being announced as music generation.
@@ -13,7 +22,7 @@ export function useGenerationStatus() {
   const queue = useQuery(queueQuery()).data;
   const live = useQuery<Record<string, JobProgress>>({ queryKey: queryKeys.progress, queryFn: async () => ({}), enabled: false }).data;
   const running = queue?.running?.[0];
-  const song = queue?.running?.find(job => job.kind === "song");
+  const song = queue?.running?.find(job => job.kind === "song" || job.kind === "quality");
   const latest = Object.values(live ?? {}).reduce<JobProgress | undefined>((current, value) =>
     !current || value.sequence > current.sequence ? value : current, undefined);
   const progress = latest ?? (song && queue?.progress?.job_id === song.id ? queue.progress : undefined);

@@ -10,9 +10,11 @@ use tauri::{AppHandle, Emitter, Runtime};
 use tokio_util::sync::CancellationToken;
 
 mod extended;
+mod master;
 mod output;
 mod progress;
-use progress::{render_percent, RENDERED_PERCENT};
+mod rendition;
+use progress::{render_percent, Milestones, RENDERED_PERCENT};
 
 #[cfg(all(test, target_os = "macos", target_arch = "aarch64"))]
 mod magenta_qa;
@@ -96,9 +98,38 @@ pub async fn worker<R: Runtime>(state: Arc<AppState>, app: AppHandle<R>) {
                     .await;
                 continue;
             }
+            Some(Work::Rendition(id)) => {
+                operation.start_song(&id);
+                state.changed(&app);
+                let _awake = crate::power::KeepAwake::new();
+                let report = |progress, percent| {
+                    report_progress(&state, &app, &operation, progress, percent)
+                };
+                rendition::run(&state, &id, &operation, report).await;
+                drop(operation);
+                state.changed(&app);
+                continue;
+            }
+            Some(Work::Master(id)) => {
+                operation.start_song(&id);
+                state.changed(&app);
+                let _awake = crate::power::KeepAwake::new();
+                let report = |progress, percent| {
+                    report_progress(&state, &app, &operation, progress, percent)
+                };
+                let separated = || {
+                    state.changed(&app);
+                    state.master_tracks_changed(&app);
+                };
+                master::run(&state, &id, &operation, separated, report).await;
+                drop(operation);
+                state.changed(&app);
+                state.master_tracks_changed(&app);
+                continue;
+            }
             None => {
                 drop(operation);
-                state.runtime.wait().await;
+                state.wait_for_work().await;
                 continue;
             }
         };
@@ -123,8 +154,12 @@ pub async fn worker<R: Runtime>(state: Arc<AppState>, app: AppHandle<R>) {
             let ace_step = selection.provider == "ace-step";
             let has_token_stages =
                 (ace_step && params["remix"].is_null()) || selection.provider == "yue2";
+            let milestones = match has_token_stages {
+                true => Some(Milestones::TOKENS),
+                false => Milestones::whole(&params),
+            };
             let render_progress = |progress: Progress, section, sections| {
-                let percent = render_percent(&progress, section, sections, has_token_stages);
+                let percent = render_percent(&progress, section, sections, milestones);
                 report(progress, percent);
             };
             // Existing installations lazily fetch only this shared model for blank titles.
@@ -312,6 +347,7 @@ pub async fn worker<R: Runtime>(state: Arc<AppState>, app: AppHandle<R>) {
                 }
             }
             if finish? {
+                crate::flash::finished(&state.db.root, &sid);
                 report(Progress::new("complete"), 100);
             }
             Ok::<_, Error>(())

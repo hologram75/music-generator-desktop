@@ -1,11 +1,12 @@
 use crate::{
-    audio_facts::is_reference_wav,
+    audio_facts::{is_reference_wav, to_pcm16},
     audio_import::{
         read_selection, read_selection_with_limit, AudioPermissionPrompt, AudioSelection,
     },
     db::Database,
     engine::ace::Extension,
     error::{message, Error, Result},
+    remix_origin::RemixOrigin,
     state::AppState,
     types::{GenerateRequest, RemixMode},
 };
@@ -68,12 +69,20 @@ fn stage(root: &Path, name: String, data: &[u8]) -> Result<ReferenceAudio> {
 }
 
 /// Snapshot the source before queueing so that deleting the original cannot break a retry.
+/// The origin is stored for the same reason. It belongs to the recording that is used, whatever
+/// source song the request names, and is read first because the source can disappear meanwhile.
+/// The kept part of an extension comes from this snapshot, so 24-bit recordings are dithered.
 pub(crate) fn prepare_remix(
     db: &Database,
     request: &mut GenerateRequest,
     codec: Option<&Path>,
 ) -> Result<()> {
-    let remix = request.remix.as_ref().expect("remix options are required");
+    let remix = request.remix.as_mut().expect("remix options are required");
+    remix.origin = match (&request.reference_audio, &remix.source_song_id) {
+        (Some(recording), _) => RemixOrigin::of_recording(&db.lock(), recording)?,
+        (None, Some(source)) => RemixOrigin::of_song(&db.lock(), source)?,
+        (None, None) => None,
+    };
     let extend = remix.mode == RemixMode::Extend;
     let (id, duration) = if let Some(id) = &request.reference_audio {
         let path = resolve(&db.root, id)?;
@@ -95,7 +104,11 @@ pub(crate) fn prepare_remix(
             .ok_or_else(|| message("mulacover_reference_missing"))?;
         let (audio, duration) = match codec {
             _ if extend => {
-                let audio = read_remix_file(Path::new(path), MAX_REMIX_BYTES)?;
+                let mut audio = read_remix_file(Path::new(path), 2 * MAX_REMIX_BYTES)?;
+                audio.data = to_pcm16(audio.data)?;
+                if audio.data.len() > MAX_REMIX_BYTES {
+                    return Err(message("remix_source_size"));
+                }
                 let source =
                     Extension::read(&mut std::io::Cursor::new(&audio.data), remix.extension)?;
                 (audio, source.output_duration())
@@ -336,6 +349,35 @@ mod tests {
     }
 
     #[test]
+    fn an_extension_still_refuses_snapshots_over_the_remix_limit() {
+        let root = tempfile::tempdir().unwrap();
+        let db = Database::open(root.path()).unwrap();
+        let songs = PathBuf::from(db.settings().unwrap().songs_dir);
+        std::fs::create_dir_all(&songs).unwrap();
+        let input = GenerateRequest {
+            prompt: "Original".into(),
+            ..Default::default()
+        };
+        let source = db.enqueue(&input).unwrap().remove(0);
+        db.claim_next().unwrap().unwrap();
+        let file = songs.join("original.wav");
+        write_ten_minute_wav(&file);
+        let sparse = std::fs::File::options().write(true).open(&file).unwrap();
+        sparse.set_len(MAX_REMIX_BYTES as u64 + 1).unwrap();
+        assert!(db
+            .finish(&source, "original.wav", &serde_json::json!({}))
+            .unwrap());
+        let request = serde_json::from_value(serde_json::json!({
+            "remix": {"mode": "extend", "source_song_id": source}, "prompt": "Funk"
+        }))
+        .unwrap();
+        assert_eq!(
+            db.enqueue(&request).unwrap_err().to_string(),
+            "remix_source_size"
+        );
+    }
+
+    #[test]
     fn queued_remix_keeps_a_ten_minute_wav_after_removing_the_library_source() {
         use crate::types::{RemixMode, RemixOptions};
         let root = tempfile::tempdir().unwrap();
@@ -359,6 +401,7 @@ mod tests {
             .enqueue(&GenerateRequest {
                 prompt: "Acoustic arrangement".into(),
                 remix: Some(RemixOptions {
+                    origin: None,
                     extension: None,
                     mode: RemixMode::Cover,
                     source_song_id: Some(source.clone()),

@@ -444,6 +444,14 @@ impl Operation {
     pub(crate) fn belongs_to(&self, runtime: &Arc<Runtime>) -> bool {
         Arc::ptr_eq(&self.runtime, runtime)
     }
+    pub(crate) fn is_shutting_down(&self) -> bool {
+        self.runtime.is_shutdown()
+    }
+    pub(crate) fn song_id(&self) -> Option<String> {
+        let status = self.runtime.status.lock().unwrap();
+        let song = status.active.as_ref()?.song.as_ref()?;
+        Some(song.id.clone())
+    }
     pub(crate) fn start_song(&self, id: &str) {
         assert_eq!(self.kind, OperationKind::Generation);
         self.start_work(id.to_owned(), None);
@@ -477,15 +485,16 @@ impl Operation {
             .as_ref()
             .map_or(0, |value| value.overall_percent);
         let overall_percent = estimate.max(previous);
+        let remaining = smooth_remaining_seconds(
+            &mut song.remaining_time_sample,
+            song.started_at.elapsed(),
+            overall_percent,
+        );
         let update = JobProgress {
             job_id: song.id.clone(),
             sequence,
             overall_percent,
-            estimated_remaining_seconds: smooth_remaining_seconds(
-                &mut song.remaining_time_sample,
-                song.started_at.elapsed(),
-                overall_percent,
-            ),
+            estimated_remaining_seconds: remaining.filter(|_| !progress.is_uncounted()),
             progress,
         };
         active.progress = Some(update.clone());

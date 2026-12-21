@@ -31,6 +31,27 @@ fn read_entries(file: &Path) -> Entries {
         .unwrap_or_default()
 }
 
+/// Hugging Face states a SHA-256 only for large files. Small pinned files carry the Git object id
+/// of their immutable revision instead, written as `git:<sha1>`.
+const GIT_DIGEST: &str = "git:";
+
+async fn matches_digest(
+    path: &Path,
+    expected: &str,
+    cancel: &CancellationToken,
+    progress: impl Fn(u64, u64),
+) -> Result<bool> {
+    let Some(object) = expected.strip_prefix(GIT_DIGEST) else {
+        return Ok(hash_file_with_progress(path, cancel, progress).await? == expected);
+    };
+    let content = tokio::fs::read(path).await?;
+    let mut hash = sha1::Sha1::new();
+    hash.update(format!("blob {}\0", content.len()));
+    hash.update(&content);
+    progress(content.len() as u64, content.len() as u64);
+    Ok(format!("{:x}", hash.finalize()) == object)
+}
+
 pub struct ModelVerifier {
     file: PathBuf,
     cache: Entries,
@@ -102,7 +123,7 @@ impl ModelVerifier {
         if self.cache.entries.get(&key) == Some(&entry) {
             return Ok(Verification::Cached);
         }
-        let valid = hash_file_with_progress(&path, cancel, progress).await? == expected;
+        let valid = matches_digest(&path, expected, cancel, progress).await?;
         if cancel.is_cancelled() {
             return Err(Error::Cancelled);
         }
@@ -205,9 +226,51 @@ pub(crate) async fn hash_file_with_progress(
     Ok(format!("{:x}", hash.finalize()))
 }
 
+/// Place small files that count as the verified models of `selections`, without hashing anything.
+#[cfg(test)]
+pub(crate) fn install_for_test(
+    data: &Path,
+    models: &Path,
+    selections: &[crate::catalog::Selection],
+) {
+    let assets = selections
+        .iter()
+        .flat_map(|selection| crate::catalog::required(selection).unwrap());
+    let mut entries = serde_json::Map::new();
+    for asset in assets {
+        let path = models.join(asset.file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, b"verified model fixture").unwrap();
+        let metadata = path.metadata().unwrap();
+        let modified = metadata.modified().unwrap();
+        let modified = modified.duration_since(std::time::UNIX_EPOCH).unwrap();
+        entries.insert(
+            path.canonicalize().unwrap().to_string_lossy().into_owned(),
+            serde_json::json!([asset.sha256, metadata.len(), modified.as_nanos()]),
+        );
+    }
+    let verified = serde_json::json!({ "entries": entries });
+    std::fs::write(data.join("verified-models.json"), verified.to_string()).unwrap();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn pinned_git_objects_are_verified_by_their_object_id() {
+        let root = tempfile::tempdir().unwrap();
+        let file = root.path().join("config.json");
+        std::fs::write(&file, b"hello\n").unwrap();
+        let cancel = CancellationToken::new();
+        let mut verifier = ModelVerifier::open(root.path());
+        let valid = "git:ce013625030ba8dba906f756967f9e9ca394464a";
+        let outcome = verifier.verify(&file, valid, &cancel, |_, _| {}).await;
+        assert_eq!(outcome.unwrap(), Verification::Hashed);
+        std::fs::write(&file, b"changed\n").unwrap();
+        let outcome = verifier.verify(&file, valid, &cancel, |_, _| {}).await;
+        assert_eq!(outcome.unwrap(), Verification::Invalid);
+    }
 
     #[tokio::test]
     async fn independent_verifiers_preserve_each_others_new_proofs() {

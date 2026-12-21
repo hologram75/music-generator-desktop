@@ -77,6 +77,10 @@ pub(crate) fn catalog_data(state: &AppState) -> Result<Value> {
     result["loras"] = json!(crate::lora::installed(root, &verifier));
     result["ace_step_available"] =
         json!(crate::engine::engine_path(&state.ace_resources()).is_file());
+    result["ace_step_update_available"] = json!(crate::engine_packages::update_available(
+        &state.db.root,
+        Path::new(crate::engine_packages::ACE_ENTRY),
+    ));
     result["models"] = Value::Array(
         catalog
             .models
@@ -119,10 +123,14 @@ pub(crate) fn catalog_data(state: &AppState) -> Result<Value> {
                     profile.ensure_runtime(&state.resources, &state.db.root, hardware);
                 value["engine_installed"] =
                     json!(profile.engine_installed(&state.resources, &state.db.root));
+                value["engine_update_available"] =
+                    json!(profile.engine_update_available(&state.resources, &state.db.root));
                 value["available"] = json!(availability.is_ok());
                 if let Err(error) = &availability {
                     value["unavailable_reason"] = json!(error.to_string());
-                    value["unavailable_ram"] = unavailable_ram(error);
+                    if let Some((field, shortfall)) = memory_shortfall(error) {
+                        value[field] = shortfall;
+                    }
                 }
                 if profile.platform(hardware).is_ok() {
                     if let Some(command) = profile
@@ -143,15 +151,24 @@ pub(crate) fn catalog_data(state: &AppState) -> Result<Value> {
     Ok(result)
 }
 
-/// Structured RAM shortfall, so the UI can name the minimum and this computer's RAM.
-fn unavailable_ram(error: &Error) -> Value {
-    match error {
+/// Catalog field and values of a RAM or VRAM shortfall, so the UI can name the minimum and
+/// the memory of this computer. Unknown VRAM has the available value `null`.
+fn memory_shortfall(error: &Error) -> Option<(&'static str, Value)> {
+    let (field, required, available) = match *error {
         Error::InsufficientRam {
             required_bytes,
             available_bytes,
-        } => json!({ "required_bytes": required_bytes, "available_bytes": available_bytes }),
-        _ => Value::Null,
-    }
+        } => ("unavailable_ram", required_bytes, Some(available_bytes)),
+        Error::InsufficientVram {
+            required_bytes,
+            available_bytes,
+        } => ("unavailable_vram", required_bytes, available_bytes),
+        _ => return None,
+    };
+    Some((
+        field,
+        json!({ "required_bytes": required, "available_bytes": available }),
+    ))
 }
 
 /// Verify/download a complete profile before making it the default. The old profile
@@ -233,6 +250,29 @@ pub async fn verify_imported_models(
     outcome
 }
 
+/// Check an installed model in the background. Neither the selection nor the engine changes.
+#[tauri::command]
+pub async fn verify_installed_model(
+    state: State<'_, Arc<AppState>>,
+    app: AppHandle,
+    target: catalog::ModelTarget,
+) -> Result<()> {
+    let transfer = state.runtime.transfer("models", "verify")?;
+    let progress = crate::download::ProgressEvents::new(&app, "model-download-progress");
+    let outcome = catalog::verify_installed(
+        &catalog::catalog(),
+        &state.db,
+        &target,
+        &transfer.cancellation(),
+        |update| progress.report(update),
+    )
+    .await;
+    drop(progress);
+    drop(transfer);
+    let _ = app.emit("models-changed", ());
+    outcome
+}
+
 /// Creator drop-down: only activate an already verified local profile, without downloads.
 #[tauri::command]
 pub fn select_models(
@@ -254,7 +294,7 @@ pub fn select_models(
 pub fn remove_model(
     state: State<'_, Arc<AppState>>,
     app: AppHandle,
-    target: catalog::ModelRemoval,
+    target: catalog::ModelTarget,
 ) -> Result<()> {
     let operation = state.runtime.try_begin(OperationKind::Models)?;
     let outcome = catalog::remove_installed(&state.db, &target, || state.stop_engine());
@@ -366,16 +406,48 @@ mod tests {
     }
 
     #[test]
-    fn exposes_the_ram_shortfall_of_an_unavailable_profile() {
-        let error = Error::InsufficientRam {
+    fn catalog_reports_no_engine_updates_without_installed_packages() {
+        let temp = tempfile::tempdir().unwrap();
+        let db = crate::db::Database::open(temp.path()).unwrap();
+        let state = AppState::new(db, temp.path().join("resources"));
+        let catalog = catalog_data(&state).unwrap();
+        assert_eq!(catalog["ace_step_update_available"], false);
+        assert!(catalog["profiles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|profile| profile["engine_update_available"] == false));
+    }
+
+    #[test]
+    fn exposes_the_memory_shortfall_of_an_unavailable_profile() {
+        let ram = Error::InsufficientRam {
             required_bytes: 64,
             available_bytes: 16,
         };
+        let vram = |available_bytes| Error::InsufficientVram {
+            required_bytes: 8,
+            available_bytes,
+        };
+        let expected = |field, required: u64, available: Option<u64>| {
+            Some((
+                field,
+                json!({ "required_bytes": required, "available_bytes": available }),
+            ))
+        };
 
         assert_eq!(
-            unavailable_ram(&error),
-            json!({ "required_bytes": 64, "available_bytes": 16 })
+            memory_shortfall(&ram),
+            expected("unavailable_ram", 64, Some(16))
         );
-        assert_eq!(unavailable_ram(&message("other")), Value::Null);
+        assert_eq!(
+            memory_shortfall(&vram(Some(6))),
+            expected("unavailable_vram", 8, Some(6))
+        );
+        assert_eq!(
+            memory_shortfall(&vram(None)),
+            expected("unavailable_vram", 8, None)
+        );
+        assert_eq!(memory_shortfall(&message("other")), None);
     }
 }

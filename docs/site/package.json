@@ -11,7 +11,9 @@
   "dependencies": {
     "@astrojs/markdown-remark": "7.3.4",
     "@astrojs/starlight": "0.42.7",
-    "astro": "7.4.2"
+    "@fontsource-variable/cabin": "5.3.1",
+    "astro": "7.4.2",
+    "slop3.js": "github:frankhildebrandt/slop3.js#f8a499018cce52bfae3056faf2803888c09c9796"
   },
   "devDependencies": {
     "@astrojs/check": "0.9.12",

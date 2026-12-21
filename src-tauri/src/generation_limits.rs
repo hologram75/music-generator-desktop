@@ -17,6 +17,7 @@ pub(crate) fn supports_extended_duration(capabilities: &GenerationCapabilities) 
     capabilities.output_kind.is_audio()
         && capabilities.bars.is_none()
         && !capabilities.reference_audio
+        && !capabilities.flash_options
         && capabilities.min_duration < capabilities.max_duration
         && capabilities.max_duration >= 30
 }
@@ -58,6 +59,16 @@ pub(crate) fn validate_effective_request(
             ));
         }
         options.validate(request.instrumental)?;
+    }
+    if let Some(options) = &request.flash {
+        if !capabilities.flash_options {
+            return Err(message("flash_options_unsupported"));
+        }
+        options.validate()?;
+        options.validate_prompt(&request.lyrics)?;
+    }
+    if capabilities.flash_options {
+        crate::flash::validate_text(model_input, &request.lyrics)?;
     }
     match (
         capabilities.reference_audio || request.remix.is_some(),
@@ -159,10 +170,8 @@ pub(crate) fn validate_effective_request(
     {
         return Err(message("Enter lyrics for this model"));
     }
-    if request.cfg_scale.is_some() && capabilities.cfg_range().is_none() {
-        return Err(message(
-            "This model does not support the supplied generation controls",
-        ));
+    if capabilities.cfg_range().is_none() {
+        validate_missing_cfg(request.cfg_scale, capabilities.flash_options)?;
     }
     if let Some(range) = capabilities.cfg_range() {
         if let Some(cfg) = request.cfg_scale {
@@ -228,6 +237,19 @@ pub(crate) fn validate_effective_request(
         ));
     }
     Ok(duration)
+}
+
+/// Flash always computes with a guidance scale; without a range it accepts only 1, which is off.
+/// Songs made before the range was removed state that value.
+pub(crate) fn validate_missing_cfg(requested: Option<f64>, flash: bool) -> Result<()> {
+    match requested {
+        None => Ok(()),
+        Some(1.0) if flash => Ok(()),
+        Some(_) if flash => Err(message("flash_cfg_unsupported")),
+        Some(_) => Err(message(
+            "This model does not support the supplied generation controls",
+        )),
+    }
 }
 
 /// Resolve a catalog inference-step range. Zero or omitted means the model default.
