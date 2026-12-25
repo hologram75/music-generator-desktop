@@ -2,7 +2,7 @@
 name = "music-generator"
 version = "0.5.2"
 edition = "2021"
-rust-version = "1.88"
+rust-version = "1.89"
 license = "MIT"
 description = "Local music generation desktop app"
 default-run = "music-generator"
@@ -34,8 +34,8 @@ rcgen = { version = "0.13", default-features = false, features = ["pem", "ring"]
 base64 = "0.22"
 time = "0.3"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "multipart", "stream"] }
-rusqlite = { version = "0.32", features = ["bundled", "backup"] }
-uuid = { version = "1", features = ["v4"] }
+rusqlite = { version = "0.44", features = ["bundled", "backup", "fallible_uint"] }
+uuid = { version = "1", features = ["v4", "serde"] }
 chrono = "0.4"
 sha1 = "0.10"
 sha2 = "0.10"
@@ -47,12 +47,14 @@ sysinfo = "0.33"
 fs2 = "0.4"
 libloading = "0.8"
 ash = { version = "0.38", default-features = false, features = ["loaded", "std"] }
-zip = { version = "2", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 thiserror = "2"
+unicode-normalization = "0.1"
 semver = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["fmt", "env-filter"] }
 tempfile = "3"
+tokenizers = { version = "0.22.2", default-features = false, features = ["fancy-regex"] }
 midly = { version = "0.5.3", default-features = false, features = ["std", "strict"] }
 rmcp = { version = "3.12.0", default-features = false, features = ["server", "transport-streamable-http-server"] }
 schemars = "1"
@@ -93,6 +95,14 @@ harness = false
 
 [[test]]
 name = "native_generation"
+harness = false
+
+[[test]]
+name = "labs_flash_vulkan"
+harness = false
+
+[[test]]
+name = "labs_acemusic_cpp"
 harness = false
 
 [profile.release]

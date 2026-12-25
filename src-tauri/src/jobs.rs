@@ -1,6 +1,7 @@
 use crate::{
     engine::progress::Progress,
     error::{message, Error, Result},
+    labs::LabsEngine,
     runtime::{Operation, OperationKind},
     state::AppState,
     types::OutputKind,
@@ -149,11 +150,14 @@ pub async fn worker<R: Runtime>(state: Arc<AppState>, app: AppHandle<R>) {
             // keep running after it is disabled, including rows restored after restart.
             // New jobs carry an immutable model snapshot. Legacy rows remain untouched.
             let selection = crate::admission::profile_for_song(&settings, &params)?;
+            crate::labs::ensure_enabled(&settings, &selection)?;
             selection.apply(&mut settings)?;
             crate::admission::validate_saved_profile(&selection, &params)?;
             let ace_step = selection.provider == "ace-step";
-            let has_token_stages =
-                (ace_step && params["remix"].is_null()) || selection.provider == "yue2";
+            let labs_tokens = LabsEngine::of(&selection) == Some(LabsEngine::AcemusicCpp);
+            let has_token_stages = (ace_step && params["remix"].is_null())
+                || selection.provider == "yue2"
+                || labs_tokens;
             let milestones = match has_token_stages {
                 true => Some(Milestones::TOKENS),
                 false => Milestones::whole(&params),

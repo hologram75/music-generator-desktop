@@ -1,11 +1,12 @@
 //! Separated tracks of a song outside a master job, for proposals and previews. Nothing is
 //! separated here, so these requests never wait for the GPU.
-use super::{decision, separation, work::Work, Preset, Treatment};
+use super::{decision, separation, work::Work, Options, Style, Treatment};
 use crate::{
     audio_export::{self, AudioFormat},
     error::{message, Result},
     state::AppState,
 };
+use serde::Serialize;
 use std::path::{Path, PathBuf};
 use tokio_util::sync::CancellationToken;
 
@@ -48,17 +49,35 @@ pub(crate) async fn with_tracks<T: Send + 'static>(
     .map_err(|error| message(error.to_string()))?
 }
 
-/// What the app proposes for each track of song `id` with `preset`, or `None` without tracks.
+/// What the app would do with the separated tracks of a song.
+#[derive(Debug, Serialize)]
+pub(crate) struct Proposal {
+    /// The chosen or detected style. Missing with an own curve.
+    pub style: Option<Style>,
+    /// Missing while the song has no separated tracks.
+    pub treatment: Option<Treatment>,
+}
+
+/// What the app proposes for each track of song `id` with the preset, style and curve of
+/// `options`. Without a style or an own curve the app detects the style from the song. A strength
+/// above 100 % is refused.
 pub(crate) async fn proposals(
     state: &AppState,
     id: &str,
-    preset: Preset,
-) -> Result<Option<Treatment>> {
-    with_tracks(
-        state,
-        id,
-        state.runtime.cancellation(),
-        move |_, tracks, _, work| decision::proposals(tracks, preset, work),
-    )
-    .await
+    options: Options,
+    cancel: CancellationToken,
+) -> Result<Proposal> {
+    let options = state.db.resolve_curve(options)?;
+    if !options.valid() {
+        return Err(message("stem_parameters"));
+    }
+    let options = options.for_song(&state.db.song(id)?);
+    let treatment = with_tracks(state, id, cancel, move |_, tracks, _, work| {
+        decision::proposals(tracks, options, work)
+    })
+    .await?;
+    Ok(Proposal {
+        style: options.style,
+        treatment,
+    })
 }

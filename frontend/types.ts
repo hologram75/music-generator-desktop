@@ -20,11 +20,16 @@ export interface Settings {
   expert_mode: boolean;
   generate_cover_art?: boolean;
   labs_new_lyrics?: boolean;
+  labs_older_gpus?: boolean;
+  labs_flash_vulkan?: boolean;
+  labs_acemusic_cpp?: boolean;
   cover_art_supported?: boolean;
   cover_art_installed?: boolean;
   update_stream: UpdateStream;
   cpu_iteration_behavior: CpuIterationBehavior;
   stem_engine?: StemEngine;
+  flash_dit_precision?: string;
+  flash_low_vram?: boolean;
   recommended_profiles?: ModelSelection[];
   starter_profiles?: ModelSelection[];
   cpu_only?: boolean;
@@ -59,6 +64,7 @@ export interface ModelInferenceOptions {
   magnet?: import("./magnet-small").MagnetOptions;
   mulacover?: import("./mulacover-options").MulacoverRequested;
   text2midi?: import("./text2midi").Text2midiOptions;
+  acemusic_cpp?: { low_vram: boolean };
 }
 export interface Generation extends ModelInferenceOptions {
   model_selection?: ModelSelection;
@@ -107,7 +113,7 @@ export interface Song {
   cover_path?: string; cover_url?: string; cover_thumbnail_url?: string;
 }
 export interface Folder { id: string; name: string; count: number }
-export interface Filter { q?: string; favorites?: boolean; group?: string; folder?: string }
+export interface Filter { q?: string; favorites?: boolean; group?: string; folder?: string; recorded?: boolean }
 export interface SongPage { songs: Song[]; total: number }
 export interface CoverBatchProgress {
   total: number; processed: number; failed: number; last_failure: [string, string] | null;
@@ -123,7 +129,7 @@ export interface QueuedDownload {
   downloaded: number; total: number; error: string | null;
 }
 export interface WorkQueue {
-  jobs: WorkJob[]; progress: Pick<JobProgress, "job_id" | "overall_percent"> | null; downloads: QueuedDownload[]; download_limit: number;
+  jobs: WorkJob[]; progress: Pick<JobProgress, "job_id" | "phase" | "step" | "overall_percent"> | null; downloads: QueuedDownload[]; download_limit: number;
 }
 export interface CompletedWorkPage {
   jobs: { id: string; kind: WorkJob["kind"] | "remix"; label: string | null; finished_at: string; status: "done" | "error" | "cancelled" }[];
@@ -235,6 +241,12 @@ export interface CatalogProfile {
   estimated_ram_bytes: number;
   acquisition?: "download" | "manual";
   upstream_sources: ProfileSource[];
+  /** What the user can choose for this engine in the settings. Missing if it offers nothing. */
+  engine_settings?: {
+    dit_precision: string[]; low_vram: boolean;
+    /** Computers with less memory always run the engine with Low VRAM. */
+    low_vram_below_ram_bytes: number;
+  };
   runtime: ProfileRuntimeComponent & { components?: ProfileRuntimeComponent[] };
   usage: { model_use: string; redistribution: string; outputs: string; policy_url?: string; noncommercial_evaluation?: boolean };
   platforms: ProfilePlatform[];
@@ -349,7 +361,7 @@ export interface ModelCatalog {
   models_dir: string; busy: boolean;
 }
 
-export type SettingsPatch = Partial<Pick<Settings, "timeout_minutes" | "songs_dir" | "models_dir" | "lm_device" | "export_format" | "expert_mode" | "cpu_iteration_behavior" | "update_stream" | "generate_cover_art" | "labs_new_lyrics" | "stem_engine">>;
+export type SettingsPatch = Partial<Pick<Settings, "timeout_minutes" | "songs_dir" | "models_dir" | "lm_device" | "export_format" | "expert_mode" | "cpu_iteration_behavior" | "update_stream" | "generate_cover_art" | "labs_new_lyrics" | "labs_older_gpus" | "labs_flash_vulkan" | "labs_acemusic_cpp" | "stem_engine" | "flash_dit_precision" | "flash_low_vram">>;
 
 /** Export content and dialog labels; the destination is chosen in the backend's native dialog. */
 export interface ExportRequest { kind: "audio" | "midi" | "score_midi" | "lyrics" | "zip"; id: string | null; folder: string | null; filename: string; title: string; format?: AudioFormat }
@@ -360,7 +372,7 @@ export interface ImportPreview {
   songs: number; folders: number; files: number; bytes: number; free_bytes: number | null;
   songs_source: string; missing: MissingAudio[]; issues: ImportIssue[]; can_import: boolean;
 }
-export interface ImportResult { songs: number; files: number; songs_dir: string; missing: MissingAudio[] }
+export interface ImportResult { songs: number; files: number; songs_dir: string; missing: MissingAudio[]; skipped_curves: number }
 /** What moving the managed model files into another folder involves. */
 export interface ModelsFolderPreview { files: number; bytes: number; existing: number; copy_required: boolean; free_bytes: number | null; can_move: boolean }
 export interface ImportProgress { phase: "checking" | "copying" | "committing"; copied_bytes: number; total_bytes: number; files: number; total_files: number }

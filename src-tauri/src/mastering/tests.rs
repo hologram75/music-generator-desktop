@@ -40,7 +40,7 @@ pub(super) fn noise(seed: &mut u32) -> f64 {
 }
 
 /// A beat with bass, chords and hiss. `side` is the level of everything that differs left and right.
-fn music(seconds: f64, rate: u32, level: f64, side: f64) -> Block {
+pub(super) fn music(seconds: f64, rate: u32, level: f64, side: f64) -> Block {
     let rate = f64::from(rate);
     let mut seed = 7;
     (0..(seconds * rate) as usize)
@@ -79,7 +79,7 @@ impl Studio {
         self.master_with(None, options)
     }
 
-    fn master_with(
+    pub fn master_with(
         &self,
         tracks: Option<&Path>,
         options: Options,
@@ -425,6 +425,7 @@ fn changes_of_resampled_tracks_meet_the_original_sample_by_sample() {
     };
     let (treated, _) = super::tracks::treat(
         &studio.source(),
+        &super::memo::measured(&studio.source(), &studio.work).unwrap(),
         &tracks,
         studio.folder.path(),
         options,

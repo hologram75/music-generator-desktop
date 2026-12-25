@@ -1,5 +1,5 @@
 use super::*;
-use crate::{db::Database, error::Error, types::GenerateRequest};
+use crate::{db::Database, error::Error, flash::DitPrecision, types::GenerateRequest};
 use serde_json::json;
 use std::{
     path::PathBuf,
@@ -293,20 +293,42 @@ async fn a_song_folder_from_the_webview_is_authorized_only_after_a_native_select
 }
 
 #[tokio::test]
+async fn flash_engine_settings_keep_the_defaults_until_a_known_value_is_saved() {
+    let library = Library::new();
+    let saved = || {
+        let settings = library.db.settings().unwrap();
+        (settings.flash_dit_precision, settings.flash_low_vram)
+    };
+    assert_eq!(saved(), (DitPrecision::Bf16, false));
+    let patch = json!({"flash_dit_precision": "8-bit", "flash_low_vram": true});
+    let patch = serde_json::from_value(patch).unwrap();
+    save(library.state.clone(), patch, |_| Ok(()))
+        .await
+        .unwrap();
+    assert_eq!(saved(), (DitPrecision::Bits8, true));
+    for unknown in ["FP16", "bf16", ""] {
+        let patch = json!({"flash_dit_precision": unknown});
+        assert!(serde_json::from_value::<SettingsPatch>(patch).is_err());
+    }
+}
+
+#[tokio::test]
 async fn labs_features_stay_off_until_their_preference_is_saved() {
     let library = Library::new();
-    assert!(!library.db.settings().unwrap().labs_new_lyrics);
+    let switches = |settings: &Settings| [settings.labs_new_lyrics, settings.labs_older_gpus];
+    assert_eq!(switches(&library.db.settings().unwrap()), [false; 2]);
     for enabled in [true, false] {
         let patch = SettingsPatch {
             labs_new_lyrics: Some(enabled),
+            labs_older_gpus: Some(enabled),
             ..Default::default()
         };
         assert!(patch.preferences_only());
         let saved = save(library.state.clone(), patch, |_| Ok(()))
             .await
             .unwrap();
-        assert_eq!(saved.labs_new_lyrics, enabled);
-        assert_eq!(library.db.settings().unwrap().labs_new_lyrics, enabled);
+        assert_eq!(switches(&saved), [enabled; 2]);
+        assert_eq!(switches(&library.db.settings().unwrap()), [enabled; 2]);
     }
 }
 

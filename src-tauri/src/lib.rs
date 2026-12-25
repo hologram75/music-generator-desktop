@@ -26,8 +26,10 @@ pub mod import;
 pub mod inference_options;
 mod install_staging;
 mod jobs;
+pub mod labs;
 mod lan_tls;
 mod launch_location;
+mod leftovers;
 pub mod library;
 mod lora;
 pub mod magnet;
@@ -56,12 +58,14 @@ mod startup_windows;
 pub mod state;
 pub mod stems;
 pub mod synthesis_policy;
+mod text_budget;
 pub mod titles;
 pub mod types;
 mod updates;
 pub mod verification;
 mod vision;
 mod windows;
+mod work_folder;
 
 use std::sync::Arc;
 use tauri::{Emitter, Manager};
@@ -236,6 +240,7 @@ pub fn run() {
             commands::save_settings,
             commands::get_generation_form_preferences,
             commands::generation_policy,
+            text_budget::song_text_budget,
             commands::save_generation_form_preferences,
             commands::health,
             commands::export_file,
@@ -273,6 +278,14 @@ pub fn run() {
             mastering::commands::preview_master,
             mastering::commands::cancel_master_preview,
             mastering::commands::propose_master,
+            mastering::commands::master_style,
+            mastering::own_curves::commands::master_curves,
+            mastering::own_curves::commands::pick_master_curve_files,
+            mastering::own_curves::commands::create_master_curve,
+            mastering::own_curves::commands::cancel_master_curve,
+            mastering::own_curves::commands::release_master_curve_files,
+            mastering::own_curves::commands::rename_master_curve,
+            mastering::own_curves::commands::delete_master_curve,
             flash::commands::flash_terms,
             flash::commands::flash_accept_terms,
             flash::commands::flash_reset_consent,
@@ -291,6 +304,12 @@ pub fn run() {
             flash::commands::flash_continuation,
             flash::commands::flash_score_parts,
             flash::commands::flash_arrange_score,
+            labs::flash_vulkan::commands::labs_flash_vulkan_status,
+            labs::flash_vulkan::commands::labs_flash_vulkan_download,
+            labs::flash_vulkan::commands::labs_flash_vulkan_report,
+            labs::acemusic_cpp::commands::labs_acemusic_cpp_status,
+            labs::acemusic_cpp::commands::labs_acemusic_cpp_download,
+            labs::acemusic_cpp::commands::labs_acemusic_cpp_report,
             vision::install::download_vision_model,
             vision::install::disable_vision_model,
             vision::suggest_music_from_images,

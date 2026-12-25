@@ -9,13 +9,14 @@ import { previewContinuation, previewFlashSongs, previewMaster, previewParts, pr
 import { previewAudio, previewPassage } from "./browser-preview-audio";
 import { songDuration } from "./song-result";
 import { isMastering } from "./mastering/song";
-import type { MasterOptions } from "./mastering/types";
+import { canMaster } from "./mastering/song";
+import type { MasterCurve, MasterOptions } from "./mastering/types";
 import type { Filter, GenerationFormPreferences, GenerationPolicy, HuggingFaceCandidate, HuggingFacePin, ModelTarget, ModelSelection, Settings, SettingsPatch, Song } from "./types";
 
 export function installBrowserPreview() {
   const hardware = { ...setupFixture.hardware, ram_bytes: 128 * 1024 ** 3, gpu: "Metal", cpu_only: false };
   const profiles = catalog.profiles.map(profile => ({ ...profile, ...(profile.capabilities.flash_options
-    ? { available: false, engine_installed: false, unavailable_reason: "flash_consent_required" }
+    ? { available: false, engine_installed: !profile.capabilities.flash_service, unavailable_reason: "flash_consent_required" }
     : { available: true, engine_installed: true }) }));
   const recommendations = catalog.basic_models.synthesis.map(synthesis => ({ ...standard, synthesis }));
   const [, owner, repository, , revision] = new URL(catalog.base_url).pathname.split("/");
@@ -30,10 +31,11 @@ export function installBrowserPreview() {
       selection: profile, provider: model.provider, role: model.role, family: model.family, precision: model.precision,
     }];
   });
-  let settings: Settings = { ...setupFixture.settings, setup_complete: true, expert_mode: true, mp3_available: true, recommended_profiles: recommendations };
+  let settings: Settings = { ...setupFixture.settings, setup_complete: true, expert_mode: true, flash_dit_precision: "BF16", flash_low_vram: false, mp3_available: true, recommended_profiles: recommendations };
   let huggingFaceTokenConfigured = false;
   let preferences: GenerationFormPreferences = { duration: 90, bpm: 0, inference_steps: 30, lm_temperature: 1.2, variants: 2 };
   let selection = standard;
+  let curves: MasterCurve[] = [{ id: "demo-curve", name: "Trip-Hop" }];
   let loras = [...previewFlashLoras];
   const removedModels = new Set<string>();
   const missing: Song[] = [
@@ -62,6 +64,7 @@ export function installBrowserPreview() {
     return songs.filter(song =>
       (!query || `${song.title} ${song.caption}`.toLowerCase().includes(query)) &&
       (!filter.favorites || song.favorite) &&
+      (!filter.recorded || canMaster(song)) &&
       (!filter.group || song.group_id === filter.group) &&
       (!filter.folder || filter.folder === "none" || song.folder_id === filter.folder));
   }
@@ -141,6 +144,18 @@ export function installBrowserPreview() {
         return undefined;
       }
       case "propose_master": return previewTreatment(getSong(args.id));
+      case "master_style": return "electronic";
+      case "master_curves": return curves;
+      case "pick_master_curve_files": return [{ id: crypto.randomUUID(), name: "reference.wav" }];
+      case "create_master_curve": {
+        const curve = { id: crypto.randomUUID(), name: String(args.name) };
+        curves = [...curves, curve];
+        return curve;
+      }
+      case "cancel_master_curve":
+      case "release_master_curve_files": return null;
+      case "rename_master_curve": curves = curves.map(curve => curve.id === args.id ? { ...curve, name: String(args.name) } : curve); return null;
+      case "delete_master_curve": curves = curves.filter(curve => curve.id !== args.id); return null;
       case "preview_master": return previewPassage(8);
       case "cancel_master_preview": return null;
       case "cancel_master": {

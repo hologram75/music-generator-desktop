@@ -100,7 +100,12 @@ export function useSettingsDraft(open: boolean, onClose: () => void, onBusyChang
       update_stream: draft.update_stream,
       generate_cover_art: draft.generate_cover_art,
       labs_new_lyrics: draft.labs_new_lyrics,
+      labs_older_gpus: draft.labs_older_gpus,
+      labs_flash_vulkan: draft.labs_flash_vulkan,
+      labs_acemusic_cpp: draft.labs_acemusic_cpp,
       stem_engine: draft.stem_engine,
+      flash_dit_precision: draft.flash_dit_precision,
+      flash_low_vram: draft.flash_low_vram,
     });
     setSaving(true); setFailure(undefined); setStatus("");
     try {

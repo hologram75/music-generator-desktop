@@ -1,8 +1,9 @@
-use super::{catalog, Catalog, ModelTarget, ProviderProfile, Selection};
+use super::{catalog, Asset, Catalog, ModelTarget, ProviderProfile, Selection};
 use crate::{
     admission::profile_for_song,
     db::Database,
     error::{message, Result},
+    manifest::lm_file,
     verification::ModelVerifier,
 };
 use std::{
@@ -40,7 +41,7 @@ impl ModelTarget {
                 let files: Vec<_> = assets
                     .into_iter()
                     .filter(|asset| {
-                        !catalog.profiles.iter().any(|other| {
+                        !catalog.with_labs().any(|other| {
                             other.selection != profile.selection
                                 && other.files.contains(&asset.file)
                                 && other.files.iter().any(|file| {
@@ -65,8 +66,7 @@ fn unfinished_downloads(
     removed: &[String],
 ) -> HashSet<String> {
     catalog
-        .profiles
-        .iter()
+        .with_labs()
         .filter(|other| other.files.iter().any(|file| removed.contains(file)))
         .flat_map(|other| &other.files)
         .filter(|file| !profile.files.contains(file))
@@ -95,6 +95,21 @@ fn belongs_to_installation(catalog: &Catalog, root: &Path, file: &String) -> boo
         })
 }
 
+/// What `selection` needs on disk. ACE-Step may still lack a language model after a setup without
+/// engines. Its other models count all the same, and an unknown name stays an error.
+fn assets_in_use(catalog: &Catalog, selection: &Selection) -> Result<Vec<Asset>> {
+    if selection.provider != "ace-step" || !selection.language.is_empty() {
+        return catalog.required(selection);
+    }
+    let completed = Selection {
+        language: lm_file("0.6B"),
+        ..selection.clone()
+    };
+    let mut assets = catalog.required(&completed)?;
+    assets.retain(|asset| asset.role != "language");
+    Ok(assets)
+}
+
 /// The caller holds the Models permit across validation and deletion.
 pub fn remove_installed(
     db: &Database,
@@ -110,8 +125,7 @@ pub fn remove_installed(
         return remove_files(db, models_dir, files, || {});
     }
     let uses_files = |selection: &Selection| -> Result<bool> {
-        Ok(catalog
-            .required(selection)?
+        Ok(assets_in_use(&catalog, selection)?
             .iter()
             .any(|asset| files.contains(&asset.file)))
     };

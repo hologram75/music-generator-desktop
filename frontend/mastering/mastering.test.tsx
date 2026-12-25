@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { flashSong, renderFlash } from "../flash/test-support";
 import { setLang } from "../i18n.js";
@@ -11,7 +11,8 @@ import { canMaster } from "./song";
 import { defaultMasterOptions, type MasterOptions, type SongMaster } from "./types";
 
 const mocks = vi.hoisted(() => ({ invoke: vi.fn() }));
-vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke, convertFileSrc: (path: string) => path, Channel: class {} }));
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: async (...call: unknown[]) => call[0] === "master_curves" ? [] : mocks.invoke(...call), convertFileSrc: (path: string) => path, Channel: class {} }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 
 const song = (patch: Partial<Song> = {}) => flashSong({ lyrics: "[Verse]\nText", params: {}, ...patch });
@@ -45,7 +46,7 @@ it("masters with the chosen preset, filter and mix of the separated tracks", asy
   expect(screen.getByText(/Zielt auf diesen Wert, auf ±0,5 LU genau/)).toBeTruthy();
   expect(screen.getByText(/bestimmt der Maximizer nur, wie die Spitzen/)).toBeTruthy();
   expect(screen.queryByText(/Rundet kurze Spitzen ab/)).toBeNull();
-  expect(screen.queryByText(/Richtwert der App/)).toBeNull();
+  expect(screen.queryByText(/Richtwert der App für Apple/)).toBeNull();
   fireEvent.click(radio("Apple Music −16 LUFS"));
   expect(screen.getByText(/Richtwert der App für Apple Music/)).toBeTruthy();
   fireEvent.click(radio("Laut −9 LUFS"));
@@ -55,7 +56,7 @@ it("masters with the chosen preset, filter and mix of the separated tracks", asy
   expect(vocals.getAttribute("aria-valuetext")).toBe("+1,5 dB");
   fireEvent.click(screen.getByRole("button", { name: "Mastern" }));
   await waitFor(() => expect(calls("master_song")).toEqual([
-    { id: "song", options: { preset: "warm", spectral: "strong", maximizer: "clip", loudness: "loud", tracks: true, mix: { vocals: 1.5, drums: 0, bass: 0, other: 0 } } },
+    { id: "song", options: { preset: "warm", style_amount: 50, low_end: 50, spectral: "strong", maximizer: "clip", loudness: "loud", tiktok: "off", tracks: true, mix: { vocals: 1.5, drums: 0, bass: 0, other: 0 } } },
   ]));
 });
 
@@ -65,6 +66,96 @@ it("works on the stereo mix when the listener prefers it", async () => {
   expect(screen.queryByText("Mix anpassen")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Mastern" }));
   await waitFor(() => expect(calls("master_song")[0]).toMatchObject({ options: { tracks: false } }));
+});
+
+it("follows the detected style until the listener picks another one", async () => {
+  mocks.invoke.mockImplementation(async (command: string) =>
+    command === "stem_models" ? { models: [{ id: "htdemucs", status: "ready" }] } : command === "master_style" ? "hip_hop" : song());
+  await open(song());
+  expect((await screen.findByRole<HTMLInputElement>("radio", { name: "Automatisch (Hip-Hop)" })).checked).toBe(true);
+  expect(calls("master_style")).toEqual([{ id: "song" }]);
+  fireEvent.click(screen.getByRole("button", { name: "Mastern" }));
+  await waitFor(() => expect(calls("master_song")[0]).not.toHaveProperty("options.style"));
+  fireEvent.click(radio("Akustisch"));
+  fireEvent.click(screen.getByRole("button", { name: "Mastern" }));
+  await waitFor(() => expect(calls("master_song")[1]).toMatchObject({ options: { style: "acoustic" } }));
+  fireEvent.click(radio("Automatisch (Hip-Hop)"));
+  fireEvent.click(screen.getByRole("button", { name: "Mastern" }));
+  await waitFor(() => expect(calls("master_song")[2]).toMatchObject({ options: { style: null } }));
+});
+
+it("lets the listener set how strongly the style reaches beyond the preset", async () => {
+  mocks.invoke.mockImplementation(async (command: string) =>
+    command === "stem_models" ? { models: [{ id: "htdemucs", status: "ready" }] } : command === "master_style" ? "rock" : song());
+  await open(song());
+  const strength = await screen.findByRole<HTMLInputElement>("slider", { name: "Stilstärke" });
+  await waitFor(() => expect(strength.disabled).toBe(false));
+  expect(strength.getAttribute("aria-valuetext")).toBe("50\u00a0%");
+  expect(strength.step).toBe("1");
+  fireEvent.change(strength, { target: { value: "55" } });
+  expect(strength.getAttribute("aria-valuetext")).toBe("55\u00a0%");
+  fireEvent.click(screen.getByRole("button", { name: "Mastern" }));
+  await waitFor(() => expect(calls("master_song")[0]).toMatchObject({ options: { style_amount: 55 } }));
+  fireEvent.click(radio("Neutral"));
+  expect(strength.disabled).toBe(true);
+});
+
+it("controls the low end by half unless the listener or an older master says otherwise", async () => {
+  await open(song());
+  const control = screen.getByRole<HTMLInputElement>("slider", { name: "Tiefbass-Kontrolle" });
+  expect(control.getAttribute("aria-valuetext")).toBe("50\u00a0%");
+  fireEvent.change(control, { target: { value: "0" } });
+  fireEvent.click(screen.getByRole("button", { name: "Mastern" }));
+  await waitFor(() => expect(calls("master_song")[0]).toMatchObject({ options: { low_end: 0 } }));
+});
+
+it("shows the low-end control as off for a master from before it existed", async () => {
+  const { low_end: _, ...options } = defaultMasterOptions;
+  await open(song({ master: master({}, options) }));
+  expect(screen.getByRole<HTMLInputElement>("slider", { name: "Tiefbass-Kontrolle" }).value).toBe("0");
+});
+
+const optimization = () => screen.getByRole<HTMLInputElement>("switch", { name: "TikTok-Optimierung" });
+const started = async () => {
+  fireEvent.click(screen.getByRole("button", { name: /^(Mastern|Neu mastern)$/ }));
+  await waitFor(() => expect(calls("master_song")).toHaveLength(1));
+  return calls("master_song")[0].options;
+};
+
+it("optimizes for TikTok only on request, with highs in mono and the loudness of streaming", async () => {
+  await open(song());
+  expect(optimization().checked).toBe(false);
+  expect(screen.queryByRole("radio", { name: "Höhen in Mono" })).toBeNull();
+  expect(screen.getByText(/keine Vorgabe von TikTok/)).toBeTruthy();
+  fireEvent.click(radio("Laut −9 LUFS"));
+  fireEvent.click(optimization());
+  expect(radio("Höhen in Mono").checked && radio("Streaming −14 LUFS").checked).toBe(true);
+  expect(await started()).toMatchObject({ tiktok: "mono_highs", loudness: "streaming" });
+});
+
+it("leaves the level and the loudness of the TikTok optimization to the listener", async () => {
+  await open(song());
+  fireEvent.click(optimization());
+  fireEvent.click(radio("Apple Music −16 LUFS"));
+  fireEvent.click(radio("Ganz mono"));
+  expect(radio("Apple Music −16 LUFS").checked).toBe(true);
+  expect(await started()).toMatchObject({ tiktok: "mono", loudness: "apple" });
+});
+
+it("keeps the chosen loudness when the TikTok optimization is turned off again", async () => {
+  const options: MasterOptions = { ...defaultMasterOptions, tiktok: "full_stereo", loudness: "loud" };
+  await open(song({ master: master({}, options) }));
+  expect(radio("Volles Stereo").checked).toBe(true);
+  expect(screen.getByText(/TikTok-Optimierung: Volles Stereo/)).toBeTruthy();
+  fireEvent.click(optimization());
+  expect(await started()).toMatchObject({ tiktok: "off", loudness: "loud" });
+});
+
+it("shows the TikTok optimization as off for a master from before it existed", async () => {
+  const { tiktok: _, ...options } = defaultMasterOptions;
+  await open(song({ master: master({}, options) }));
+  expect(optimization().checked).toBe(false);
+  expect(screen.queryByText(/TikTok-Optimierung:/)).toBeNull();
 });
 
 it("explains a missing separation model and leads to the models", async () => {
@@ -94,7 +185,7 @@ it.each([
 it("offers no vocals for an instrumental", async () => {
   await open(song({ lyrics: "[Instrumental]" }));
   fireEvent.click(screen.getByText("Mix anpassen"));
-  expect(screen.getAllByRole("slider").length).toBe(3);
+  expect(within(screen.getByText("Mix anpassen").closest("details")!).getAllByRole("slider").length).toBe(3);
 });
 
 it("opens an existing master with its values and can switch to the original or remove it", async () => {

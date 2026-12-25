@@ -282,6 +282,28 @@ pub enum Acquisition {
     Manual,
 }
 
+/// What the engine of a profile lets the user choose deep in the settings. The app shows only what
+/// is listed here.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EngineSettings {
+    pub dit_precision: Vec<crate::flash::DitPrecision>,
+    pub low_vram: bool,
+    /// Computers with less memory always run the engine with Low VRAM and start with a smaller DiT.
+    pub low_vram_below_ram_bytes: u64,
+}
+
+impl EngineSettings {
+    /// Whether the engine keeps only the models in memory that are computing: because the user
+    /// `chose` it, or because this computer has no room for all of them.
+    pub(crate) fn low_vram_on(&self, chose: bool, hardware: &Hardware) -> bool {
+        self.low_vram && (chose || self.short_of_memory(hardware.ram_bytes))
+    }
+
+    pub(crate) fn short_of_memory(&self, ram_bytes: u64) -> bool {
+        ram_bytes < self.low_vram_below_ram_bytes
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProviderProfile {
     pub selection: Selection,
@@ -291,6 +313,9 @@ pub struct ProviderProfile {
     pub files: Vec<String>,
     pub capabilities: GenerationCapabilities,
     pub runtime: NativeRuntime,
+    /// Not among the capabilities: those are pinned with every song.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine_settings: Option<EngineSettings>,
     pub upstream_sources: Vec<UpstreamSource>,
     pub usage: Usage,
     pub platforms: Vec<TestedPlatform>,
@@ -394,9 +419,13 @@ pub struct GenerationProfile {
 
 impl Catalog {
     pub fn profile(&self, selection: &Selection) -> Option<&ProviderProfile> {
-        self.profiles
-            .iter()
+        self.with_labs()
             .find(|profile| &profile.selection == selection)
+    }
+
+    /// Every profile whose files can be on this computer, also those that clients never see.
+    pub(super) fn with_labs(&self) -> impl Iterator<Item = &ProviderProfile> {
+        self.profiles.iter().chain(&self.labs)
     }
 }
 

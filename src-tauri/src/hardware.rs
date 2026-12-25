@@ -6,7 +6,7 @@ mod graphics;
 mod recommendation;
 pub use cuda::{CudaCompatibility, NvidiaGpu};
 pub use graphics::cli;
-pub(crate) use graphics::vulkan_environment;
+pub(crate) use graphics::{vulkan_card, vulkan_environment};
 pub use recommendation::{recommend, GpuMemory};
 
 #[derive(Debug, Clone, Serialize)]
@@ -63,12 +63,17 @@ pub fn inspect() -> &'static Hardware {
     SNAPSHOT.get_or_init(detect)
 }
 
-fn detect() -> Hardware {
+/// The RAM alone, without the slower look at the graphics card.
+pub(crate) fn ram_bytes() -> u64 {
     let mut sys = System::new();
     sys.refresh_memory_specifics(MemoryRefreshKind::nothing().with_ram());
+    usable_memory(sys.total_memory())
+}
+
+fn detect() -> Hardware {
     let adapter = adapter();
     let mut hardware = Hardware {
-        ram_bytes: usable_memory(sys.total_memory()),
+        ram_bytes: ram_bytes(),
         gpu: adapter.name,
         integrated_gpu: adapter.integrated,
         vram_bytes: adapter.vram_bytes,
@@ -150,6 +155,11 @@ fn adapter() -> Adapter {
         .or_else(|| graphics::detect().map(Adapter::from))
         .or_else(|| windows_adapter_names().map(Adapter::named))
         .unwrap_or_else(|| Adapter::named(std::env::consts::ARCH.into()))
+}
+
+/// Names of all graphics cards where the system lists them, otherwise of the detected one.
+pub(crate) fn graphics_cards() -> String {
+    windows_adapter_names().unwrap_or_else(|| inspect().gpu.clone())
 }
 
 /// Older drivers reject the compute columns, so retry with the two basic ones.

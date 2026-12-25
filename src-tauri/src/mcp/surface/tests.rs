@@ -1,3 +1,5 @@
+mod mastering;
+
 use super::*;
 use std::collections::BTreeMap;
 
@@ -12,7 +14,7 @@ fn definitions() -> BTreeMap<String, Value> {
 fn public_vocabulary_has_unique_tools_and_no_superseded_aliases() {
     let all = definitions();
     assert_eq!(tools().len(), all.len());
-    assert_eq!(all.len(), 28 + crate::mcp::operations::stems::NAMES.len());
+    assert_eq!(all.len(), 32 + crate::mcp::operations::stems::NAMES.len());
     for name in crate::mcp::operations::stems::NAMES {
         assert!(all.contains_key(*name), "{name}");
     }
@@ -127,9 +129,19 @@ fn version_tools_take_their_values_from_the_types_of_the_app() {
     };
     let defaults = json!(crate::mastering::Options::default());
     let options = &tools["master_song"]["inputSchema"]["properties"];
-    for name in ["preset", "spectral", "maximizer", "loudness", "mix"] {
+    for name in [
+        "preset",
+        "style_amount",
+        "low_end",
+        "spectral",
+        "maximizer",
+        "loudness",
+        "tiktok",
+        "mix",
+    ] {
         assert_eq!(options[name]["default"], defaults[name], "{name}");
     }
+    assert_eq!(options["style"]["default"], Value::Null);
     assert!(!options.to_string().contains("$ref"));
     assert!(valid("master_song", json!({"id": "s", "tracks": false})));
     assert!(valid(
@@ -137,6 +149,35 @@ fn version_tools_take_their_values_from_the_types_of_the_app() {
         json!({"id": "s", "tracks": true, "preset": "warm", "spectral": "strong",
             "maximizer": "bands", "loudness": "apple", "mix": {"vocals": -3, "drums": 1.5}})
     ));
+    for style in [
+        "neutral",
+        "pop",
+        "electronic",
+        "rock",
+        "hip_hop",
+        "acoustic",
+    ] {
+        assert!(valid(
+            "master_song",
+            json!({"id": "s", "tracks": false, "style": style})
+        ));
+    }
+    assert!(valid(
+        "master_song",
+        json!({"id": "s", "tracks": false, "style": null})
+    ));
+    for level in ["off", "full_stereo", "mono_highs", "mono"] {
+        assert!(valid(
+            "master_song",
+            json!({"id": "s", "tracks": false, "tiktok": level})
+        ));
+    }
+    for amount in [0, 50, 100] {
+        assert!(valid(
+            "master_song",
+            json!({"id": "s", "tracks": false, "style": "rock", "style_amount": amount})
+        ));
+    }
     for invalid in [
         json!({"id": "s"}),
         json!({"tracks": true}),
@@ -145,6 +186,15 @@ fn version_tools_take_their_values_from_the_types_of_the_app() {
         json!({"id": "s", "tracks": true, "mix": {"guitar": 1}}),
         json!({"id": "s", "tracks": true, "maximiser": "clip"}),
         json!({"id": "s", "tracks": true, "loudness": "quiet"}),
+        json!({"id": "s", "tracks": true, "tiktok": true}),
+        json!({"id": "s", "tracks": true, "style": "jazz"}),
+        json!({"id": "s", "tracks": true, "curve": "mine"}),
+        json!({"id": "s", "tracks": true, "style_amount": 101}),
+        json!({"id": "s", "tracks": true, "style_amount": -1}),
+        json!({"id": "s", "tracks": true, "style_amount": 0.5}),
+        json!({"id": "s", "tracks": true, "low_end": 101}),
+        json!({"id": "s", "tracks": true, "low_end": -1}),
+        json!({"id": "s", "tracks": true, "low_end": 0.5}),
     ] {
         assert!(!valid("master_song", invalid.clone()), "{invalid}");
     }
@@ -224,7 +274,12 @@ fn schemas_express_selective_context_and_broad_model_cancellation_effects() {
     assert_eq!(tools["set_models"]["annotations"]["openWorldHint"], true);
     assert_eq!(tools["cancel_job"]["annotations"]["destructiveHint"], true);
     assert_eq!(tools["cancel_job"]["annotations"]["idempotentHint"], true);
-    for name in ["update_song", "save_folder", "update_settings"] {
+    for name in [
+        "update_song",
+        "save_folder",
+        "update_settings",
+        "rename_master_curve",
+    ] {
         assert_eq!(tools[name]["annotations"]["destructiveHint"], true);
     }
 }

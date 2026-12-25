@@ -1,6 +1,7 @@
 use crate::{
     configuration::SettingsPatch,
     error::{message, Result},
+    flash::{DitPrecision, DIT_PRECISION},
     mastering::store::Master,
     types::{
         id, now, GenerateRequest, OutputKind, Settings, Song, SongFilter, SongPage, UpdateStream,
@@ -27,7 +28,8 @@ pub struct Database {
 const SONG_FILTER: &str = "FROM songs WHERE (?1='' OR title LIKE ?2 OR caption LIKE ?2 OR lyrics LIKE ?2)
     AND (?3=0 OR favorite=1) AND (?4='' OR group_id=?4)
     AND (?5='' OR (?5='none' AND (folder_id IS NULL OR folder_id NOT IN (SELECT id FROM folders))) OR folder_id=?5)
-    AND (?6='' OR id=?6)";
+    AND (?6='' OR id=?6)
+    AND (?7=0 OR (status='done' AND output_kind='audio' AND audio_missing=0 AND file IS NOT NULL))";
 
 impl Database {
     pub fn open(root: &Path) -> Result<Self> {
@@ -123,7 +125,27 @@ impl Database {
                 "labs_new_lyrics",
                 values.labs_new_lyrics.map(serde_json::to_value),
             ),
+            (
+                "labs_older_gpus",
+                values.labs_older_gpus.map(serde_json::to_value),
+            ),
+            (
+                "labs_flash_vulkan",
+                values.labs_flash_vulkan.map(serde_json::to_value),
+            ),
+            (
+                "labs_acemusic_cpp",
+                values.labs_acemusic_cpp.map(serde_json::to_value),
+            ),
             ("stem_engine", values.stem_engine.map(serde_json::to_value)),
+            (
+                "flash_dit_precision",
+                values.flash_dit_precision.map(serde_json::to_value),
+            ),
+            (
+                "flash_low_vram",
+                values.flash_low_vram.map(serde_json::to_value),
+            ),
         ] {
             if let Some(value) = value {
                 tx.execute("INSERT INTO settings(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value", params![key, value?.to_string()])?;
@@ -202,7 +224,7 @@ impl Database {
     fn song_filter_params<'a>(
         filter: &'a SongFilter,
         search: &'a dyn rusqlite::ToSql,
-    ) -> [&'a dyn rusqlite::ToSql; 6] {
+    ) -> [&'a dyn rusqlite::ToSql; 7] {
         [
             &filter.q,
             search,
@@ -210,6 +232,7 @@ impl Database {
             &filter.group,
             &filter.folder,
             &filter.id,
+            &filter.recorded,
         ]
     }
 
@@ -229,14 +252,15 @@ impl Database {
                 (SELECT j.status FROM stem_jobs j JOIN stem_sources s ON s.id=j.source_id WHERE s.song_id=songs.id AND json_extract(j.request,'$.preview')=0 ORDER BY j.created_at DESC LIMIT 1) AS stem_status,
                 (SELECT json_group_array(json_object({rendition})) FROM (SELECT * FROM song_renditions WHERE song_id=songs.id ORDER BY steps)) AS renditions,
                 (SELECT {master} FROM song_masters WHERE song_id=songs.id AND source=songs.file) AS master
-             {SONG_FILTER} ORDER BY created_at DESC,rowid DESC LIMIT ?7 OFFSET ?8",
+             {SONG_FILTER} ORDER BY created_at DESC,rowid DESC LIMIT ?8 OFFSET ?9",
             rendition = crate::renditions::SUMMARY,
             master = crate::mastering::store::SUMMARY,
         ))?;
         let search = format!("%{}%", filter.q);
-        let [q, pattern, favorites, group, folder, id] = Self::song_filter_params(filter, &search);
+        let [q, pattern, favorites, group, folder, id, recorded] =
+            Self::song_filter_params(filter, &search);
         let rows = stmt.query_map(
-            params![q, pattern, favorites, group, folder, id, limit, offset],
+            params![q, pattern, favorites, group, folder, id, recorded, limit, offset],
             |row| {
                 let file: Option<String> = row.get("file")?;
                 let audio_missing: bool = row.get("audio_missing")?;
@@ -373,7 +397,11 @@ impl Database {
         Ok(())
     }
 
-    fn request_selection(&self, req: &GenerateRequest) -> Result<crate::catalog::Selection> {
+    /// The model of a request, or the active one if it names none.
+    pub(crate) fn request_selection(
+        &self,
+        req: &GenerateRequest,
+    ) -> Result<crate::catalog::Selection> {
         if let Some(selection) = &req.model_selection {
             crate::catalog::required(selection)?;
             Ok(selection.clone())
@@ -466,6 +494,10 @@ impl Database {
                 req.cfg_scale,
                 range,
             ));
+        }
+        let precision = DitPrecision::for_new_song(self, &selection, req.flash.as_ref())?;
+        if let Some(precision) = precision {
+            params[DIT_PRECISION] = json!(precision);
         }
         params["caption"] = json!(caption);
         params["model_input"] = json!(model_input);

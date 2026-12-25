@@ -48,9 +48,16 @@ pub struct Settings {
     pub expert_mode: bool,
     pub generate_cover_art: bool,
     pub labs_new_lyrics: bool,
+    pub labs_older_gpus: bool,
+    pub labs_flash_vulkan: bool,
+    pub labs_acemusic_cpp: bool,
     pub vision_enabled: bool,
     pub cpu_iteration_behavior: CpuIterationBehavior,
     pub stem_engine: StemEngine,
+    /// For Flash engines that offer the choice. Songs keep the one they were made with.
+    pub flash_dit_precision: crate::flash::DitPrecision,
+    /// Load the parts of a Flash engine only while they compute.
+    pub flash_low_vram: bool,
     pub poll_interval: f64,
     pub timeout_minutes: f64,
     pub mode: String,
@@ -75,9 +82,14 @@ impl Default for Settings {
             expert_mode: false,
             generate_cover_art: false,
             labs_new_lyrics: false,
+            labs_older_gpus: false,
+            labs_flash_vulkan: false,
+            labs_acemusic_cpp: false,
             vision_enabled: false,
             cpu_iteration_behavior: CpuIterationBehavior::Ask,
             stem_engine: StemEngine::Pytorch,
+            flash_dit_precision: crate::flash::DitPrecision::preset(),
+            flash_low_vram: false,
             poll_interval: 1.5,
             timeout_minutes: 30.0,
             mode: "single".into(),
@@ -327,6 +339,8 @@ pub struct SongFilter {
     pub favorites: bool,
     pub group: String,
     pub folder: String,
+    /// Only finished songs with a recording.
+    pub recorded: bool,
 }
 
 #[derive(Debug, Serialize)]

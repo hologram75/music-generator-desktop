@@ -4,10 +4,14 @@ use super::{
     booming::Booming,
     chain::Stage,
     deesser,
+    goal::Goal,
+    low_end::{LowEnd, Settings as LowEndSettings},
     profile::Profile,
+    proposal::Measure,
     resonance::{Resonance, Settings},
+    transients::Shaper,
     width::Width,
-    Options, Spectral,
+    Options, Preset, Spectral,
 };
 use crate::{
     signal::biquad::{eq, Band, Biquad},
@@ -17,25 +21,32 @@ use crate::{
 /// Songs with less distance between loudness and peaks are dense enough.
 const DENSE: f64 = 10.0;
 
-/// The stages that bring the whole song closer to the sound of its preset. The shelf for presence
-/// already reaches into the air, so only the rest of the air is corrected on its own.
+/// The stages that bring the whole song closer to the target curve of its style and the sound of
+/// its preset. The low end is evened out first, on the song as it was measured. The hits are shaped
+/// last, only the optimization for TikTok comes between them and the limiter. A song too quiet to
+/// measure gets nothing but that optimization.
 pub(super) fn stages(profile: &Profile, options: Options, rate: f64) -> Vec<Box<dyn Stage>> {
     let Some(loudness) = profile.loudness else {
-        return Vec::new();
+        return options.tiktok.stages(rate);
     };
     let target = options.preset.target();
-    let presence = target.presence.gain(profile.presence);
-    let air = target.air.gain(profile.air + presence);
-    let mut stages = equalizer(
+    let goal = options.goal(profile);
+    let [bass, warmth, presence, air] = balance(profile, options.preset, &goal);
+    let mut stages: Vec<_> = LowEnd::stage(LowEndSettings::new(profile, options), 0, rate)
+        .into_iter()
+        .collect();
+    stages.extend(equalizer(
         &[
-            (Band::Low, 90.0, target.bass.gain(profile.bass)),
-            (Band::Mid, 300.0, target.warmth.gain(profile.warmth)),
+            (Band::Low, 90.0, bass),
+            (Band::Mid, 300.0, warmth),
             (Band::High, 5_000.0, presence),
             (Band::High, 10_000.0, air),
         ],
         rate,
-    );
-    stages.extend(Width::stage(target.side.gain(profile.side), profile, rate));
+    ));
+    if options.tiktok.widens() {
+        stages.extend(Width::stage(target.side.gain(profile.side), profile, rate));
+    }
     stages.extend(Booming::stage(options.spectral.settings(), rate));
     stages.extend(Resonance::stage(options.spectral.settings(), rate));
     if profile.true_peak - loudness > DENSE {
@@ -47,7 +58,22 @@ pub(super) fn stages(profile: &Profile, options: Options, rate: f64) -> Vec<Box<
             rate,
         )));
     }
+    stages.extend(Shaper::stage(target.impact.propose(profile), rate));
+    stages.extend(options.tiktok.stages(rate));
     stages
+}
+
+/// Gains for bass, warmth, presence and air, as `preset` and `goal` aim for them. The shelf for
+/// presence already reaches into the air, so only the rest of the air is corrected on its own.
+pub(super) fn balance(profile: &Profile, preset: Preset, goal: &Goal) -> [f64; 4] {
+    let target = preset.target();
+    let presence = goal.sum(target.presence, Measure::Presence, profile);
+    [
+        goal.sum(target.bass, Measure::Bass, profile),
+        goal.sum(target.warmth, Measure::Warmth, profile),
+        presence,
+        goal.rest(target.air, Measure::Air, profile, presence),
+    ]
 }
 
 /// One filter for every gain that is not zero.

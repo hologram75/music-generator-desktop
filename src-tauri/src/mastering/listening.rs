@@ -4,13 +4,14 @@
 use super::{
     audio::Source,
     bleed::changes,
+    goal::Goal,
     makeup::makeup,
     preview,
     proposal::{propose, Aim, TrackTarget},
     render::measure,
     track_plan::{compressor, silent, tone, Role, ROLES},
     work::Work,
-    Band, Compressor, Equalizer, Options, Preset, Spectral, TrackSettings, Treatment,
+    Band, Compressor, Equalizer, Options, Preset, Spectral, TrackSettings, Transients, Treatment,
 };
 use crate::signal::biquad::amplitude;
 use std::path::PathBuf;
@@ -146,6 +147,7 @@ fn varied(target: &TrackTarget, change: impl FnOnce(&mut TrackSettings)) -> Trac
             mid: band(target.mid),
             high: band(target.high),
         },
+        transients: Transients::NEUTRAL,
     };
     change(&mut settings);
     settings
@@ -172,7 +174,7 @@ fn treatments_change_the_other_tracks() {
                 .map(|preset| {
                     (
                         format!("proposal-{preset:?}"),
-                        propose(&profile, &preset.track(role)),
+                        propose(&profile, &preset.track(role), &Goal::Preset),
                     )
                 })
                 .collect();
@@ -213,7 +215,7 @@ fn treatments_change_the_other_tracks() {
                 .iter()
                 .map(|(_, settings)| {
                     if settings.compressor.active() {
-                        makeup(&file, &profile, settings, &work).unwrap()
+                        makeup(&file, &profile, settings, None, &work).unwrap()
                     } else {
                         0.0
                     }

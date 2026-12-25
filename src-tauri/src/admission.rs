@@ -25,6 +25,8 @@ pub(crate) fn generate_for_current_profile(
     enqueue(state, request, true)
 }
 
+/// Reading the source of a remix or a tokenizer takes time, so both happen before the runtime is locked.
+/// Should the model change right after its tokens were counted, the runner still refuses a text that is too long.
 fn enqueue(
     state: &AppState,
     mut request: GenerateRequest,
@@ -43,8 +45,15 @@ fn enqueue(
                 "The active model changed. Reopen the generation form and try again",
             ));
         }
-        catalog::catalog().ensure_allowed(&selection, settings.expert_mode, Some(hardware))?;
+        let catalog = catalog::catalog();
+        if current_only {
+            catalog.ensure_allowed(&selection, settings.expert_mode, Some(hardware))?;
+        } else {
+            catalog.ensure_admitted(&settings, &selection, Some(hardware))?;
+        }
         catalog::ensure_runtime(&selection, &state.resources, &state.db.root)?;
+        let caption = crate::model_conditioning::caption(request, &selection.provider);
+        crate::labs::ensure_request(&selection, request, &caption)?;
         ensure_lora_runtime(state, &selection, request.lora.is_some())?;
         ensure_cached(state, &settings, &selection)?;
         ensure_flash_source(state, &selection, request)?;
@@ -56,6 +65,7 @@ fn enqueue(
         let codec = crate::audio_export::codec_path(&state.resources);
         state.db.prepare_generation(&mut request, Some(&codec))?;
     }
+    crate::text_budget::ensure_tokens(&state.db, &state.tokenizers, &request)?;
     state.runtime.enqueue(|| {
         let selection = validate_selection(&request)?;
         let profile = catalog::generation_profile(&selection)?;
@@ -108,7 +118,8 @@ fn ensure_cached(state: &AppState, settings: &Settings, selection: &Selection) -
         Path::new(&settings.models_dir),
         &ModelVerifier::open(&state.db.root),
     )? {
-        return Err(message(
+        return Err(crate::labs::missing_models(
+            selection,
             "Open the ModelPicker and download or verify the selected models first",
         ));
     }
@@ -207,7 +218,7 @@ fn ensure_saved_request(state: &AppState, song: &Song) -> Result<()> {
     let hardware = crate::hardware::inspect();
     let settings = state.db.settings()?;
     let selection = profile_for_song(&settings, &song.params)?;
-    catalog::catalog().ensure_allowed(&selection, settings.expert_mode, Some(hardware))?;
+    catalog::catalog().ensure_admitted(&settings, &selection, Some(hardware))?;
     catalog::ensure_runtime(&selection, &state.resources, &state.db.root)?;
     validate_saved_profile(&selection, &song.params)?;
     ensure_lora_runtime(state, &selection, !song.params["lora"].is_null())?;

@@ -14,8 +14,7 @@ Mastering gives a finished song its final polish: the app measures it and adjust
 3. Choose what it is **Based on**: **Stereo mix** or **Separated tracks**.
 4. Choose the strength of the **Spectral filter** or turn it off.
 5. If you want the song to be louder, choose a method for the **Maximizer**.
-6. Choose the **Loudness**: that of the preset or a fixed target such as **Streaming**.
-7. Click **Master**.
+6. Click **Master**.
 
 Mastering runs in the [queue](../queue/). You can close the window and carry on working. The window shows the current step and, while the master is being rendered, the progress in percent. Stop it with **Cancel** in the window or in the queue. Once it is done, the song plays the master automatically. The song row then shows **✓ Master** instead of **Master**. Clicking it opens the same window.
 
@@ -45,50 +44,21 @@ The tracks take up about 85 MB per minute of music. The app only keeps them for 
 
 With separated tracks, **Adjust mix** lets you turn vocals, drums, bass and other accompaniment down or up by as much as 3 dB. Instrumentals have no slider for vocals. For bigger changes, use the [mixer](../../stems/mixer/).
 
-### Treat tracks
-
-Under **Treat tracks**, every track gets a compressor and an EQ. The app measures the tracks and proposes values that suit the preset: very dynamic tracks are evened out a little, dull or booming ones get a little EQ. Whatever already fits stays as it is.
-
-Proposals and preview are available once the song has separated tracks. If a finished stem project of the same recording already exists, separated with HTDemucs into four tracks, you can fine-tune and preview right away. Otherwise master the song with separated tracks once first; the first master uses the proposal. Then you can fine-tune:
-
-1. Open **Treat tracks**.
-2. Set **Compression**, **Lows**, **Mids** or **Highs** for a track. **Details** holds threshold, attack, release and the frequencies.
-3. Click **Preview passage** and switch between **Original** and **Master**. You hear the loudest 20 seconds, as loud as the original. The player pauses meanwhile, and the volume stays as set there.
-4. Click **Master again**.
-
-**Restore proposal** resets a track. The master remembers your values, so they are there the next time you open the window.
-
-The controls are limited on purpose. Every separated track carries a little of the other tracks, and strong changes would make that audible.
-
 ## Spectral filter
 
 The filter lowers booming notes, narrow resonances and harsh highs only where they stand out. You can choose **Off**, **Gentle** or **Strong**. It does not specifically target the kick or deep bass.
 
-With separated tracks, **Strong** also tames harsh S and other hissing sounds in the vocals. A voice without them stays practically unchanged.
-
 ## Maximizer
 
-The maximizer makes the master up to 3 dB louder. The default is **Off**, which keeps the loudness of the preset. With a [loudness target](#loudness) it only decides how peaks are treated. The three methods treat loud peaks differently:
+The maximizer makes the master up to 3 dB louder. The default is **Off**, which keeps the loudness of the preset. The three methods treat loud peaks differently:
 
 | Method | What happens to peaks |
 | --- | --- |
 | **Adaptive** | Lowers the level briefly and recovers right after a single peak |
-| **Soft clip** | Rounds off short peaks instead of lowering everything around them. This adds overtones. With the **Loud** target it audibly saturates, which can serve as a stylistic effect |
+| **Soft clip** | Rounds off short peaks instead of lowering everything around them. This adds overtones |
 | **Multiband** | Lowers only the range that causes the peak, such as the kick |
 
 Louder is not automatically better. In the app, original and master play equally loud, so you only hear the gain in loudness in the exported file.
-
-## Loudness
-
-The default is **Preset**: the master gets the loudness of the preset, up to 3 dB more with the maximizer. If the limiter would have to work too hard for it, the master stays quieter. The app hits the other targets within 0.5 LU, as long as that takes no more than 12 dB of limiting:
-
-| Target | Loudness | Peaks at most | For |
-| --- | --- | --- | --- |
-| **Streaming** | −14 LUFS | −1 dBTP | Spotify and similar services |
-| **Apple Music** | −16 LUFS | −1 dBTP | Apple Music with Sound Check. A guide value, Apple states no official figure for music |
-| **Loud** | −9 LUFS | −2 dBTP | A dense, loud master, for club and pop |
-
-To get there, the limiter may work hard. The result shows the loudness reached, the highest peak and the estimated **Limiting**: by how many dB the loudest passages and single peaks were lowered. Above 8 dB, or above 15 dB for single peaks, the app warns that you may hear it as distortion or pumping. If it cannot reach the target even with 12 dB of limiting, the master stays quieter and the result tells you so. Then choose a quieter target or try **Soft clip**, which usually needs less limiting for the same loudness.
 
 ## Compare with the original
 
@@ -125,7 +95,7 @@ It works behind the master fader, applies to playback and mix export, and is sav
 
 An AI assistant can also master your songs [with MCP](../../settings/mcp/), using the same settings as the window. It can switch between original and master too. Removing a master needs a confirmation first.
 
-It helps to name the preset and what the master is based on, for example: *Master the song with separated tracks and the Warm preset.* It can also set the compressor and EQ of single tracks, within the same limits as the window. If a Flash song should also get a higher quality, have it raised first and mastered afterwards. [The technical guide explains the steps and tools](https://github.com/rabbitfiremediacreation/music-generator-desktop/blob/v0.5.0/docs/mcp.md#song-hochrechnen-und-mastern) (in German).
+It helps to name the preset and what the master is based on, for example: *Master the song with separated tracks and the Warm preset.* If a Flash song should also get a higher quality, have it raised first and mastered afterwards. [The technical guide explains the steps and tools](https://github.com/rabbitfiremediacreation/music-generator-desktop/blob/v0.5.0/docs/mcp.md#song-hochrechnen-und-mastern) (in German).
 
 ## Master again or remove
 

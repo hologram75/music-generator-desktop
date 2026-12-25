@@ -38,7 +38,7 @@ Lokal gebaute Pakete liegen in `release/`. [Veröffentlichte Downloads und Vorsc
 
 **Windows-Startfehler in 0.1.2:** Bei `state not managed for field startup` auf [v0.1.3](https://github.com/rabbitfiremediacreation/music-generator-desktop/releases/tag/v0.1.3) oder neuer aktualisieren. Dessen Windows-ZIP und MSI enthalten den Fix aus [PR #49](https://github.com/rabbitfiremediacreation/music-generator-desktop/pull/49), der den Startup-State vor dem Erzeugen der Fenster registriert. [Download-Anleitung, weitere Testbuilds und Abgrenzung zum schwarzen Hauptfenster](docs/desktop.md#windows-startup-error-in-012).
 
-## Engines und Voraussetzungen in 0.5.0
+## Engines und Voraussetzungen in 0.5.1
 
 Unter **Einstellungen → Modelle → Engines** kannst du Engines herunterladen, aktualisieren oder aus einer passenden ZIP installieren. Die Modellauswahl berücksichtigt die installierte Engine, die Plattform und die Hardware.
 
@@ -66,7 +66,7 @@ Neu in 0.5.0. Das Modell stammt von [ACE Music](https://acemusic.ai) und rechnet
 
 | Plattform | Stand |
 | --- | --- |
-| macOS, Apple Silicon ab 24 GiB RAM | Als signiertes Enginepaket vorgesehen. Ein Song aus dem signierten Paket ist noch nicht geprüft. |
+| macOS, Apple Silicon ab 24 GiB RAM, mit der experimentellen Engine ab 16 GiB (auf einem solchen Mac noch nicht getestet) | Als signiertes Enginepaket vorgesehen. Ein Song aus dem signierten Paket ist noch nicht geprüft. |
 | Linux x64, NVIDIA ab 7,5 GB VRAM | Implementiert, noch nicht auf echter Hardware getestet ([#412](https://github.com/rabbitfiremediacreation/music-generator-desktop/issues/412)). |
 | Windows x64 | Vorerst nicht verfügbar, weil die Windows-Sicherheit den Dienst des Herstellers meldet. Das wird geklärt ([#502](https://github.com/rabbitfiremediacreation/music-generator-desktop/issues/502)). |
 
@@ -150,6 +150,8 @@ Bibliothek und Einstellungen liegen in `music.db`; Modelle und Songs bleiben au�
 Hat eine Testversion unter Windows die optionale Runtime von ACE Music v1 Flash installiert, liegt sie zusätzlich in `%LOCALAPPDATA%\mg-flash\`, weil Windows die [Länge von Pfaden begrenzt](docs/ace-music-flash.md#kurzer-ordner-unter-windows). Unter **Einstellungen → Engines** lässt sie sich entfernen.
 
 Modell- und Song-Ordner lassen sich separat wählen. Beim Wechsel des Song-Ordners werden bestehende Songs an den neuen Ort verschoben; den Hinweis im Assistenten vor dem Fortfahren beachten. Auf macOS externe Ordner über den Auswahldialog freigeben. Protokolle stehen unter `logs/`, insbesondere `desktop.log`, `ace-server.log` und bei separatem Sprachmodell `ace-lm.log`.
+
+Während ein Song entsteht, liegt im Datenordner ein Ordner `music-job-…`. Bleibt er nach einem Absturz liegen, [entfernt ihn der nächste Start](docs/work-folders.md).
 
 macOS-Pakete mit Sparkle können Updates des jeweiligen Kanals im Hintergrund laden und beim Beenden installieren. Installiere die erste Version mit Sparkle einmalig aus dem DMG in „Programme“ und wähle in den Einstellungen den Kanal des installierten Pakets. Im App-Menü startet „Nach Updates suchen“ die Prüfung direkt. Daily (Nightly) und Develop erscheinen auch ohne Apple-Notarisierung mit Update-Notes auf GitHub. Pakete ohne Sparkle, Kanalwechsel und Updates unter Windows und Linux laufen über den angebotenen Download. Für eine Sicherung die App schließen und den Datenordner sowie separat gewählte Song-Ordner kopieren; Modelle können zusätzlich gesichert oder erneut geladen werden. Beim Wechsel von älteren Installationen die Importfunktion verwenden, damit die ursprünglichen Daten erhalten bleiben. Details zu Ordnerfreigaben und Profilwechseln: [Daten und Updates](docs/desktop.md#data-and-updates).
 

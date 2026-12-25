@@ -44,6 +44,7 @@ export function EventBridge({ children }: { children: ReactNode }) {
       clearTimeout(fallback);
       if (!stopped && (!connected || failed)) fallback = setTimeout(refresh, 1500);
     }
+    /** Reloads shown views and marks all others as outdated. Reads of closed views are cancelled first, or their late results would pass for current. */
     async function refresh(scope: RefreshScope = "library") {
       if (stopped) return;
       pending = prioritize(pending, scope);
@@ -56,6 +57,7 @@ export function EventBridge({ children }: { children: ReactNode }) {
           const predicate = (query: { queryKey: readonly unknown[] }) => matches(query.queryKey);
           const fetching = client.getQueryCache().findAll({ predicate: query => predicate(query) && query.state.fetchStatus === "fetching" }).length > 0;
           if (fetching) await client.refetchQueries({ type: "active", predicate }, { cancelRefetch: false });
+          await client.cancelQueries({ type: "inactive", predicate });
           if (!stopped) await client.invalidateQueries({ predicate }, { cancelRefetch: false, throwOnError: true });
         }
       } catch { failed = true; }
@@ -72,6 +74,15 @@ export function EventBridge({ children }: { children: ReactNode }) {
       }, 100);
     }
     const invalidate = (keys: string[]) => { keys.forEach(key => { void client.invalidateQueries({ queryKey: [key] }); }); };
+    /** Ask again. A running request may have read the old state, so its result must not count. */
+    const askAgain = (key: string) => {
+      void client.cancelQueries({ queryKey: [key] });
+      invalidate([key]);
+    };
+    const modelsChanged = () => {
+      invalidate(["settings", "models", "generation-policy", "health"]);
+      askAgain("song-text-budget");
+    };
     const scheduleReconnect = () => {
       clearTimeout(reconnect);
       if (!stopped) reconnect = setTimeout(() => { void connect(); }, 3000);
@@ -85,9 +96,9 @@ export function EventBridge({ children }: { children: ReactNode }) {
           recordProgress(payload as JobProgress);
           scheduleRefresh("work");
         }],
-        ["master-tracks-changed", () => invalidate(["master-proposal"])],
-        ["settings-changed", () => invalidate(["settings", "generation-policy", "health", "models"])],
-        ["models-changed", () => invalidate(["settings", "models", "generation-policy", "health"])],
+        ["master-tracks-changed", () => askAgain("master-proposal")],
+        ["settings-changed", modelsChanged],
+        ["models-changed", modelsChanged],
         ["setup-progress", payload => { client.setQueryData(["setup", "progress"], payload); }],
         ["cuda-progress", payload => { client.setQueryData(["cuda", "progress"], payload); }],
         ["cuda-stage", payload => { client.setQueryData(["cuda", "stage"], payload); }],
@@ -100,6 +111,7 @@ export function EventBridge({ children }: { children: ReactNode }) {
         ["flash-install-progress", payload => { client.setQueryData(flashProgressKey, payload); }],
         ["import-progress", payload => { client.setQueryData(["import", "progress"], payload); }],
         ["models-folder-progress", payload => { client.setQueryData(["models-folder", "progress"], payload); }],
+        ["master-curves-changed", () => askAgain("master-curves")],
       ];
       try {
         for (const [name, handler] of handlers) {

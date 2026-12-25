@@ -1,5 +1,7 @@
-//! Compressor and equalizer of each separated track, as people and agents set them. The limits
-//! keep what leaked from other tracks inaudible, see "Getrennte Spuren" in docs/mastering.md.
+//! Compressor, equalizer and transients of each separated track, as people and agents set them.
+//! The limits keep what leaked from other tracks inaudible, see "Getrennte Spuren" in
+//! docs/mastering.md.
+use super::transients::Transients;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -8,14 +10,17 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, Deserialize, JsonSchema, Serialize, PartialEq)]
 #[schemars(deny_unknown_fields)]
 pub struct Compressor {
-    /// Decibels above the loudness of the track at which compression starts.
+    /// Decibels above the loudness of the track at which compression starts. In the app:
+    /// "Threshold above track loudness" (German "Schwelle über Spurlautheit").
     #[schemars(range(min = Self::THRESHOLD.0, max = Self::THRESHOLD.1))]
     pub threshold: f64,
-    /// 1 leaves the track as it is.
+    /// 1 leaves the track as it is. In the app: "Compression" (German "Kompression").
     #[schemars(range(min = Self::RATIO.0, max = Self::RATIO.1))]
     pub ratio: f64,
+    /// Milliseconds until compression sets in. In the app: "Attack".
     #[schemars(range(min = Self::ATTACK_MS.0, max = Self::ATTACK_MS.1))]
     pub attack_ms: f64,
+    /// Milliseconds until compression lets go. In the app: "Release".
     #[schemars(range(min = Self::RELEASE_MS.0, max = Self::RELEASE_MS.1))]
     pub release_ms: f64,
 }
@@ -43,8 +48,9 @@ impl Compressor {
 #[derive(Clone, Copy, Debug, Deserialize, JsonSchema, Serialize, PartialEq)]
 #[schemars(deny_unknown_fields)]
 pub struct Band {
-    /// Hertz. Each band has its own range, see `Equalizer`.
+    /// Hertz, each band has its own range. In the app: "Frequency" (German "Frequenz").
     pub frequency: f64,
+    /// Decibels, the control that carries the name of the band in the app.
     #[schemars(range(min = Band::GAIN.0, max = Band::GAIN.1))]
     pub gain: f64,
 }
@@ -61,11 +67,11 @@ impl Band {
 #[derive(Clone, Copy, Debug, Deserialize, JsonSchema, Serialize, PartialEq)]
 #[schemars(deny_unknown_fields)]
 pub struct Equalizer {
-    /// Shelf from 30 to 500 Hz.
+    /// Shelf from 30 to 500 Hz. In the app: "Lows" (German "Tiefen").
     pub low: Band,
-    /// Bell from 150 to 8000 Hz.
+    /// Bell from 150 to 8000 Hz. In the app: "Mids" (German "Mitten").
     pub mid: Band,
-    /// Shelf from 1500 to 16000 Hz.
+    /// Shelf from 1500 to 16000 Hz. In the app: "Highs" (German "Höhen").
     pub high: Band,
 }
 
@@ -86,17 +92,21 @@ impl Equalizer {
 pub struct TrackSettings {
     pub compressor: Compressor,
     pub equalizer: Equalizer,
+    /// Only the drums shape their hits. Missing means neutral.
+    #[serde(default, skip_serializing_if = "Transients::is_neutral")]
+    pub transients: Transients,
 }
 
 impl TrackSettings {
     fn valid(&self) -> bool {
-        self.compressor.valid() && self.equalizer.valid()
+        self.compressor.valid() && self.equalizer.valid() && self.transients.valid()
     }
 }
 
-/// Compressor and equalizer of the separated tracks, only with `tracks`. A missing track follows
-/// the proposal of the app, which measures the track and looks at the preset. After a master,
-/// `result.treatment` tells what every track got.
+/// Compressor, equalizer and transients of the separated tracks, only with `tracks`. In the app:
+/// "Treat tracks" (German "Spuren bearbeiten"). A missing track follows the proposal of the app,
+/// which measures the track and looks at the preset. After a master, `result.treatment` tells what
+/// every track got.
 #[derive(Clone, Copy, Debug, Default, Deserialize, JsonSchema, Serialize, PartialEq)]
 #[serde(default)]
 #[schemars(deny_unknown_fields)]
@@ -125,14 +135,17 @@ impl Treatment {
         *self == Self::AUTOMATIC
     }
 
+    /// Whether every track lies within the limits and only the drums shape their transients.
     pub(super) fn valid(&self) -> bool {
-        [self.vocals, self.drums, self.bass, self.other]
-            .iter()
-            .flatten()
-            .all(TrackSettings::valid)
+        let others = [self.vocals, self.bass, self.other];
+        self.drums.iter().all(TrackSettings::valid)
+            && others
+                .iter()
+                .flatten()
+                .all(|settings| settings.valid() && settings.transients.is_neutral())
     }
 }
 
-fn within(value: f64, (lowest, highest): (f64, f64)) -> bool {
+pub(super) fn within(value: f64, (lowest, highest): (f64, f64)) -> bool {
     (lowest..=highest).contains(&value)
 }

@@ -15,6 +15,7 @@ mod generation;
 #[path = "library_versions.rs"]
 mod versions;
 
+pub(super) use definitions::{confirm, described, id};
 pub(super) use versions::NAMES as VERSION_TOOLS;
 
 pub fn tools() -> Vec<Value> {
@@ -30,7 +31,7 @@ fn string<'a>(args: &'a Value, key: &str) -> Result<&'a str> {
 }
 
 /// Require an explicit confirmation that an MCP client may collect from its user.
-fn confirmation(args: &Value, question: &str) -> Result<()> {
+pub(super) fn confirmation(args: &Value, question: &str) -> Result<()> {
     if args["confirm"] != true {
         return Err(decision_required(
             "confirm",
@@ -64,23 +65,10 @@ async fn studio_request<R: tauri::Runtime>(
         return Ok(json!({"requested":true}));
     }
     let id = string(&args, "id")?;
-    let options: crate::mastering::Options = if name == "preview_master" {
-        serde_json::from_value(args.clone())?
-    } else {
-        let mut options = crate::mastering::Options::default();
-        if let Some(preset) = args.get("preset") {
-            options.preset = serde_json::from_value(preset.clone())?;
-        }
-        options
-    };
-    if !options.valid() {
-        return Err(message("stem_parameters"));
-    }
-    let treatment = crate::mastering::song_tracks::proposals(state, id, options.preset).await?;
-    if name == "propose_master" {
-        return Ok(json!({"id":id,"preset":options.preset,"treatment":treatment}));
-    }
-    if treatment.is_none() {
+    let options: crate::mastering::Options = serde_json::from_value(args.clone())?;
+    let cancel = state.runtime.cancellation();
+    let proposal = crate::mastering::song_tracks::proposals(state, id, options, cancel).await?;
+    if proposal.treatment.is_none() {
         return Err(message("master_tracks_missing"));
     }
     app.emit_to(
@@ -98,7 +86,7 @@ pub async fn call<R: tauri::Runtime>(
     state: Arc<AppState>,
     app: &tauri::AppHandle<R>,
 ) -> Option<Result<Value>> {
-    if matches!(name, "set_cybertek" | "propose_master" | "preview_master") {
+    if matches!(name, "set_cybertek" | "preview_master") {
         return Some(studio_request(name, args, &state, app).await);
     }
     if let Some(result) = versions::call(name, &args, &state).await {

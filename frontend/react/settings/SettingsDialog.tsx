@@ -4,6 +4,7 @@ import { useIsMutating, useQuery } from "@tanstack/react-query";
 import { pathErrorText } from "../../path-dialogs";
 import { modelErrorText } from "../../expert-mode";
 import type { InstalledBuild } from "../../types";
+import { FlashEngineSettings } from "../../flash/FlashEngineSettings";
 import { useI18n } from "../i18n";
 import { settingsQuery } from "../data";
 import { useSettingsDraft } from "./useSettingsDraft";
@@ -28,6 +29,7 @@ export interface SettingsDialogProps {
   open: boolean; onClose: () => void; onBusyChange: (busy: boolean) => void;
   modelManager: SettingsModelManager; onMoveLibrary: () => void;
   build: InstalledBuild;
+  platform: string;
   pageRequest?: { page: SettingsPage };
   layout: "auto" | "stack" | "side"; onLayoutChange: (value: "auto" | "stack" | "side") => void;
 }
@@ -102,14 +104,17 @@ export function SettingsDialog(props: SettingsDialogProps) {
               {value === "generation" && <GenerationSettings state={state} onCoverModels={() => selectPage("cover_art")} />}
               {value === "models" && <ModelsSettings state={state} active={page === "models"} manager={props.modelManager}
                 onOpenEngines={() => selectPage("engines")} onOpenExpertSettings={() => selectPage("general")} />}
-              {value === "engines" && page === "engines" && <EnginesSettings onOpenModels={() => selectPage("models")} />}
+              {value === "engines" && page === "engines" && <>
+                <EnginesSettings onOpenModels={() => selectPage("models")} />
+                {draft && <FlashEngineSettings settings={draft} onChange={state.change} />}
+              </>}
               {value === "llm" && page === "llm" && <TextModelsSettings state={state} manager={props.modelManager} />}
               {value === "cover_art" && page === "cover_art" && <CoverArtSettings supported={draft?.cover_art_supported} installed={coverArtInstalled} />}
               {value === "stems" && <StemModelsSettings active={page === "stems"} engine={draft?.stem_engine}
                 onEngineChange={stem_engine => state.change({ stem_engine })} onOpenEngines={() => selectPage("engines")} />}
               {value === "library" && <LibrarySettings state={state} onMoveLibrary={() => navigate(props.onMoveLibrary)} />}
               {value === "appearance" && <AppearanceSettings layout={props.layout} onLayoutChange={props.onLayoutChange} />}
-              {value === "labs" && <LabsSettings state={state} />}
+              {value === "labs" && <LabsSettings state={state} platform={props.platform} />}
               {value === "mcp" && <McpSettings provider={draft?.model_provider} onBusyChange={setMcpSaving} />}
               {value === "mcp" && page === "mcp" && <ChatGptSettings onBusyChange={setMcpSaving} />}
               {value === "about" && <AboutSettings state={state} build={props.build} onError={setPathError} />}

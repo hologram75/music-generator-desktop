@@ -2,11 +2,11 @@
 
 Optionale, lokal rechnende Engine mit dem Modell von [ACE Music](https://acemusic.ai). Sie ergänzt ACE-Step und die übrigen Engines. Ohne Auswahl und Zustimmung lädt, startet und installiert die App dafür nichts. Standardauswahl, Songs, Presets und installierte Modelle bleiben unverändert.
 
-[Aufgaben vor einer Veröffentlichung und Zuordnung der Auflagen](ace-music-flash-release.md)
+[Aufgaben vor einer Veröffentlichung und Zuordnung der Auflagen](ace-music-flash-release.md) · [Labs: Vulkan-Engine ohne Python](ace-music-flash-vulkan.md) · [Labs: acemusic.cpp](ace-music-flash-acemusic-cpp.md)
 
 ## Windows vorerst nicht verfügbar
 
-Beim ersten Test unter Windows 11 hat Microsoft Defender den Dienst `acemusic.exe` aus dem offiziellen Release 0.3.2 als Trojaner eingestuft und unter Quarantäne gestellt. Ein Fehlalarm ist wahrscheinlich, aber nicht bewiesen. Bis das geklärt ist, bietet die App Flash unter Windows nicht an ([#502](https://github.com/rabbitfiremediacreation/music-generator-desktop/issues/502)):
+Beim ersten Test unter Windows 11 hat Microsoft Defender den Dienst `acemusic.exe` aus dem offiziellen Release 0.3.2 als Trojaner eingestuft und unter Quarantäne gestellt. Ein Fehlalarm ist wahrscheinlich, aber nicht bewiesen. Bis das geklärt ist, bietet die App Flash unter Windows nicht an. Die einzigen Ausnahmen sind zwei Labs-Versuche in Develop-Versionen, die diesen Dienst nicht verwenden: [OpenNativeEngines](ace-music-flash-vulkan.md) und [acemusic.cpp](ace-music-flash-acemusic-cpp.md) ([#502](https://github.com/rabbitfiremediacreation/music-generator-desktop/issues/502)):
 
 - Modellauswahl, Modellmanager, MCP und Handy zeigen keine Flash-Variante zur Auswahl. Die App installiert und lädt nichts dafür.
 - Unter **Einstellungen → Engines** steht der Grund.
@@ -41,7 +41,7 @@ Downloadadressen, Größen und Prüfsummen der Programme stehen in `src-tauri/sr
 
 | Variante | System | Mindestspeicher | Modell |
 | --- | --- | --- | --- |
-| MLX 4-bit | Apple Silicon | 24 GiB gemeinsamer Speicher | 10,87 GB |
+| MLX 4-bit | Apple Silicon | 24 GiB gemeinsamer Speicher, mit der [experimentellen Engine](#macs-mit-16-gb) 16 GiB | 10,87 GB |
 | MLX 8-bit | Apple Silicon | 32 GiB gemeinsamer Speicher | 11,84 GB |
 | INT4 | Linux x64, NVIDIA | 15 GiB RAM, 7,5 GiB VRAM | 8,60 GB |
 | INT8 | Linux x64, NVIDIA | 15 GiB RAM, 9,5 GiB VRAM | 9,27 GB |
@@ -78,13 +78,74 @@ Die Engine läuft wie der offizielle Dienst als eigener Prozess, der nur auf `12
 | Eigene LoRA | ja | ja |
 | Schnelleres Schreiben mit dem Drafter | ja | ja |
 | Eigene Partitur, Tempo, Tonart, Takt, Sprache | ja | ja |
-| Modell zwischen zwei Songs geladen | Sprachmodell und Klangerzeugung wechseln sich je Song ab | ja, alle Teile zugleich |
+| Modell zwischen zwei Songs geladen | Sprachmodell und Klangerzeugung wechseln sich je Song ab | ja, alle Teile zugleich. Mit [Low VRAM](#dit-precision-und-low-vram) nein |
 
 Bekannte Unterschiede:
 
 - Eine Pause, während das Sprachmodell schreibt, ergibt nach dem Fortsetzen einen anderen Song als ohne Pause. Eine Pause während der Klangerzeugung ändert nichts.
 - Die Vorschau beginnt mit dem ersten ganzen Fenster von 30,7 s. Der offizielle Dienst liefert davor ein kurzes Stück von 4,5 s.
 - Jede Engine setzt nur ihre eigenen Songs fort. Die Zwischenergebnisse liegen getrennt in `flash/native-sessions/`.
+
+### DiT precision und Low VRAM
+
+Unter **Einstellungen → Modelle → Engines** steht unter der Tabelle der eingeklappte Bereich **ACE Music v1 Flash · Native MLX**. Er erscheint, sobald die Engine installiert ist. Mit den Voreinstellungen rechnet sie wie bisher.
+
+| Einstellung | Werte | Wirkung |
+| --- | --- | --- |
+| `DiT precision` | `BF16` (Voreinstellung ab 24 GiB), `8-bit` (Voreinstellung [darunter](#macs-mit-16-gb)), `4-bit` | Genauigkeit des Diffusion Transformers (DiT), der aus der geschriebenen Musik den Klang macht. Bei gleichem Seed kann ein anderer Song entstehen. |
+| `Low VRAM` | aus (Voreinstellung), an | Hält nur die Modellteile im Speicher, die gerade rechnen. |
+
+Sprachmodell, Drafter und Text-Encoder rechnen weiterhin mit 4-bit oder 8-bit, je nach Modellauswahl.
+
+**DiT precision**
+
+- Die offiziellen Gewichte des DiT liegen in BF16 vor, und seine Schichten rechnen auch so. Normen, der Zustand der rekurrenten Schichten und die Guidance rechnen in FP32. Daran ändert die Einstellung nichts.
+- Für `8-bit` und `4-bit` quantisiert die Engine beim Laden aus den offiziellen Dateien, in Gruppen zu 64 Werten. Eigene Modelldateien gibt es nicht.
+- Quantisiert werden alle Matrizen ohne Bias in den 24 Schichten. Das sind rund 2,7 von 2,9 GB und dieselben Matrizen wie bei den Text-Encodern.
+- Unverändert bleiben die Projektionen am Ein- und Ausgang, die Tabellen, die Refiner, Normen und Faltungen. Sie sind klein, und bei den Projektionen mit Bias kostet schon ein zusätzlicher Rundungsschritt hörbar Genauigkeit.
+- `8-bit` spart rund 1,3 GB und `4-bit` rund 2,0 GB Spitzenspeicher.
+
+Die Precision gehört zum Song. Er behält den Wert, mit dem er eingereiht wurde, auch beim Fortsetzen, bei einem neuen Versuch und in anderer Qualität. Retake und Verlängern übernehmen den Wert des Originals, auch wenn inzwischen etwas anderes eingestellt ist. Songs ohne Angabe gelten als `BF16`. Den verwendeten Wert nennen die **ⓘ Aufnahmedetails**. Der Dienst meldet seine Precision der App und lehnt es ab, einen Song mit einer anderen fortzusetzen.
+
+**Low VRAM**
+
+Das Sprachmodell schreibt die Musik immer vollständig, bevor der DiT anfängt. Mit `Low VRAM` lädt die Engine deshalb zuerst Sprachmodell und Drafter, gibt beide frei, lädt danach DiT und Audiodecoder und gibt nach dem Song alles frei. Vorschau, Pause und Fortsetzen bleiben. Dafür lädt jeder Song die Modelle neu, auch nach einer Pause. Ist die Musik schon fertig geschrieben, bleibt das Sprachmodell beim Fortsetzen weg. Beim Start des Dienstes prüft die Engine dann nur die LoRA. Fehlende oder beschädigte Modelldateien fallen erst beim ersten Song auf.
+
+Am Ergebnis ändert das nichts. Deshalb gilt für alle Songs die aktuelle Einstellung, auch für ältere. Die Aufnahmedetails nennen `Low VRAM`, wenn es an war.
+
+Eine geänderte Einstellung gilt ab dem nächsten Song. Der Dienst startet dann neu, ein laufender oder pausierter Song geht vorher im bisherigen Dienst zu Ende. MCP und Handyzugriff bieten keine der beiden Einstellungen an und rechnen mit denen des Desktops. Ein älteres Enginepaket kennt sie nicht. Mit den Voreinstellungen läuft es weiter, sonst meldet die App, dass die Engine aktualisiert werden muss.
+
+**Downgrade der Engine:** Ein älteres Enginepaket schreibt gespeicherte Songs beim Öffnen neu und verliert dabei die Angabe zur Precision. Nach der Rückkehr zur neuen Version gelten solche Songs in der Engine als `BF16`. Wurden sie mit `8-bit` oder `4-bit` begonnen, lehnt die Engine Fortsetzen, Retake und Verlängern ab. Sie mischt nichts unbemerkt, der Song muss dann neu erzeugt werden.
+
+**Geprüft** am 2026-12-23 auf einem M5 Pro mit 64 GB, Engine `7c9ee2f8`, Modellrevision `24af681c6be5`, Sprachmodell in 8 Bit, zwei Songs mit Gesang von rund 60 s:
+
+| DiT precision | Low VRAM aus | Low VRAM an | Abweichung der Latents von `BF16` |
+| --- | --- | --- | --- |
+| `BF16` | 11,1 GB | 7,1 GB | – |
+| `8-bit` | 9,8 GB | 6,4 GB | 1,9 % |
+| `4-bit` | 9,1 GB | 6,4 GB | 16,7 % und 17,6 % |
+
+- Die Voreinstellung ergibt dieselben Latents und dieselbe WAV-Datei wie die Engine davor (`5f88f6a7`).
+- `Low VRAM` ergibt mit jeder Precision (geprüft mit einem der beiden Songs) dieselben Latents und dieselbe WAV-Datei wie ohne, mit `BF16` auch nach einer Pause.
+- Die Token sind je Song in allen Läufen gleich. Die Precision ändert also nur die Klangerzeugung.
+
+**Hier nicht geprüft:** Retake, Verlängern und LoRA. Das Sprachmodell in 4 Bit, einen langen Song am Stück und einen M1 Pro behandelt der [nächste Abschnitt](#macs-mit-16-gb). Die Prüfung führt `engines/flash-mlx/tests/precision.py` aus. Sie rechnet Song für Song, lässt sich jederzeit abbrechen und macht danach dort weiter. Fertige Läufe zählen nur, solange Engine, Modelle und Eingaben dieselben sind.
+
+Welche Einstellungen eine Engine anbietet, steht in `engine_settings` ihres Eintrags in `models/catalog.json`.
+
+#### Macs mit 16 GB
+
+Die experimentelle Engine bietet MLX 4-bit ab 16 GiB an. Unter 24 GiB ist `Low VRAM` immer an, und der Schalter lässt sich nicht ausschalten. Die Grenze steht als `low_vram_below_ram_bytes` in `engine_settings`. Die `DiT precision` steht dort anfangs auf `8-bit` und bleibt frei wählbar. Ein schon gespeicherter Wert ändert sich nicht. Die offizielle Runtime verlangt weiter 24 GiB, MLX 8-bit weiter 32 GiB.
+
+**Auf einem Mac mit 16 GB hat das noch niemand geprüft.** Die Grenze folgt aus Messungen auf einem M1 Pro mit 16 GPU-Kernen und 32 GB, macOS 27.2.1, am 2026-12-24: Engine auf Stand `17c87260`, gebaut für macOS 26.2, Sprachmodell in 4 Bit, `Low VRAM` an, je ein Lauf. Es wurde nichts zusätzlich ausgelagert. Der Speicherdruck war bei den kurzen Songs durchgehend normal und stand beim langen in einer von 125 Proben auf Warnung.
+
+| Song | DiT precision | Höchster Speicherbedarf | Dauer mit Laden |
+| --- | --- | --- | --- |
+| 60 s Gesang, 16 Schritte | `BF16` | 9,5 GB | 156 s |
+| 60 s Gesang, 16 Schritte | `8-bit` | 8,2 GB | 162 s |
+| 583 s Instrumental am Stück, 4 Schritte | `BF16` | 9,8 GB | 627 s |
+
+Zum Vergleich: Ohne `Low VRAM` brauchte derselbe Mac am 2026-12-20 für einen anderen Song 11,9 GB. Der M5 Pro kam mit `Low VRAM` und dem größeren Sprachmodell auf 7,1 GB, andere Chips können also deutlich mehr brauchen als er.
 
 ### Gleichheit mit der offiziellen Runtime
 
@@ -163,7 +224,7 @@ Song-Formular → Warteschlange → Zustimmung prüfen → Dienst auf 127.0.0.1 
 | `api.rs`, `options.rs` | typisierte Schnittstelle und Eingabeprüfung |
 | `generation.rs`, `jobs.rs`, `live.rs`, `retake.rs` | Songerzeugung, Wiederanlauf, Vorschau, Retake |
 | `score.rs`, `score/` | liest die ABC-Partitur, schreibt sie als MIDI, berechnet die Positionen der Songparts und stellt sie um |
-| `system.rs`, `engines/flash-mlx/` | experimentelle Engine ohne Python und Wahl ihres Builds |
+| `system.rs`, `precision.rs`, `engines/flash-mlx/` | experimentelle Engine ohne Python, Wahl ihres Builds und ihrer DiT precision |
 | `frontend/flash/` | Dialog, Karte, Optionen, Vorschau, Songdetails |
 
 ## Installation und Offline-Betrieb
@@ -297,6 +358,23 @@ Die Stufen ändern nur die Schrittzahl der Klangerzeugung. Plan, Partitur und Mu
 
 Höhere dB-Werte bedeuten einen kleineren Unterschied. 50 Schritte erreichten 35,6 und 35,2 dB bei 72,9 s und 59,7 s und sind deshalb keine eigene Stufe. Die Schrittzahlen gelten für das Verfahren Midpoint. Andere Verfahren stehen unter [Rechenverfahren](#rechenverfahren). Ob ein Unterschied hörbar ist, sagen diese Werte nicht.
 
+### Textlänge
+
+Beschreibung, Stil und Songtext dürfen zusammen höchstens **4.061 Zeichen** haben. Beide Engines schreiben vor dem Sprachmodell eigene Überschriften um die Texte (`# Caption`, `# Lyric`) und schneiden das Ergebnis bei 4.096 Zeichen ohne Hinweis ab. Die App zieht deshalb den längsten Rahmen ab, 35 Zeichen bei einem Song ohne Songtext. Mit Songtext bleiben so bis zu 14 Zeichen ungenutzt, dafür gilt immer dieselbe Grenze. Ersetzt eine eigene Songplan-Beschreibung den Prompt, gilt sie genauso für diese Beschreibung und den Songtext.
+
+Gezählt wird, was im Formular steht, auch Leerzeichen am Zeilenrand. Die Engines entfernen sie zwar, der offizielle Dienst prüft die Länge aber schon vorher. Zusätzlich gilt die Grenze von 8 KiB für alle nativen Modelle. Auf Japanisch und Chinesisch ist sie nach rund 2.700 Zeichen erreicht, also vor der Zeichengrenze.
+
+Ein vorhandener Song mit 4.062 bis 4.096 Zeichen lässt sich weder erneut versuchen noch ab einer Stelle neu erzeugen. Dafür müssen die Texte im Formular kürzer werden. Wer einen Song verlängert, behält seine Beschreibungen, auch eine Songplan-Beschreibung, die über MCP nicht noch einmal mitgeschickt wurde. Deshalb prüft die native Engine die Länge vor dem Rechnen mit den Texten, die wirklich gelten. Aufträge, die schon in der Warteschlange stehen, laufen wie bisher.
+
+Das Klangmodell liest höchstens 512 Token der Beschreibung aus dem Songplan und 2.048 Token des Songtexts. Den Rest lässt es ohne Hinweis weg. Gezählt mit seinem Tokenizer und fortlaufend wiederholten Beispieltexten:
+
+| Sprache | Songtext in voller Länge | Eigene Songplan-Beschreibung: 512 Token erreicht nach |
+| --- | ---: | ---: |
+| Deutsch | 1.070 Token | etwa 1.800 Zeichen |
+| Englisch | 993 Token | über 2.048 Zeichen, also nie |
+| Japanisch | 1.982 Token | etwa 790 Zeichen |
+| Chinesisch | 1.749 Token | etwa 670 Zeichen |
+
 ### Weitere Einstellungen
 
 Im Songformular findest du **Kreativität** direkt unter **Qualität**. Unter **Erweitert** kannst du [eigene LoRAs](ace-music-flash-lora.md) verwalten und die Einstellungen für Partitur, Songplan und Klangberechnung anpassen. Öffne einen Abschnitt und klicke auf **ⓘ**, um die Erklärungen einzublenden.
@@ -369,7 +447,7 @@ Gemessen am 2026-12-20 mit der experimentellen Engine auf einem M5 Pro mit 64 GB
 | 3 Minuten | 8,7 GiB | 8,6 GiB | 10,4 GiB | 10,3 GiB |
 | 10 Minuten | 8,8 GiB | 11,3 GiB | 10,5 GiB | 13,0 GiB |
 
-Die App verlangt für 4-bit mindestens 24 GB und für 8-bit mindestens 32 GB Arbeitsspeicher. Für die offizielle Runtime und für NVIDIA-Karten ist der Bedarf am Stück **nicht gemessen**.
+Die App verlangt für 4-bit mindestens 24 GB und für 8-bit mindestens 32 GB Arbeitsspeicher, mit der experimentellen Engine reichen für 4-bit [16 GB](#macs-mit-16-gb). Für die offizielle Runtime und für NVIDIA-Karten ist der Bedarf am Stück **nicht gemessen**.
 
 #### Wiederverwenden und neue Fassungen
 

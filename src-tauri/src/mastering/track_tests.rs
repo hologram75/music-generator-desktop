@@ -1,8 +1,12 @@
 //! Compressor and equalizer of single tracks, with synthetic signals.
 use super::{
     audio::Block,
+    balance_tests::{scattered, sweep, STYLES},
     chain::Chain,
+    curve::Curve,
     decision::decide,
+    goal::Goal,
+    memo::measured,
     preview,
     profile::{Meter, Profile},
     proposal::propose,
@@ -11,7 +15,8 @@ use super::{
     track_plan::{Role, ROLES},
     tracks,
     work::Work,
-    Band, Compressor, Equalizer, Options, Preset, Spectral, TrackSettings, Treatment,
+    Amount, Band, Compressor, Equalizer, Options, Preset, Spectral, Style, TrackSettings,
+    Transients, Treatment,
 };
 use crate::{
     error::Error,
@@ -56,6 +61,7 @@ pub(super) fn neutral() -> TrackSettings {
                 gain: 0.0,
             },
         },
+        transients: Transients::NEUTRAL,
     }
 }
 
@@ -71,7 +77,7 @@ pub(super) fn only(role: Role, settings: TrackSettings) -> Treatment {
     treatment
 }
 
-fn options(treatment: Treatment) -> Options {
+pub(super) fn options(treatment: Treatment) -> Options {
     Options {
         spectral: Spectral::Off,
         tracks: true,
@@ -87,11 +93,17 @@ fn treat_alone(track: &Block, role: Role, settings: TrackSettings) -> Block {
 }
 
 /// Treat `track` in `studio` as the only track of a song and return the result and the tracks.
-fn treat_in(studio: &Studio, track: &Block, role: Role, options: Options) -> (Block, PathBuf) {
+pub(super) fn treat_in(
+    studio: &Studio,
+    track: &Block,
+    role: Role,
+    options: Options,
+) -> (Block, PathBuf) {
     write(&studio.source(), WaveFormat::Float32, RATE, 2, track);
     let tracks = separate(studio, role.name(), track);
     let (treated, _) = tracks::treat(
         &studio.source(),
+        &measured(&studio.source(), &studio.work).unwrap(),
         &tracks,
         studio.folder.path(),
         options,
@@ -184,9 +196,10 @@ fn swelling() -> Block {
 
 /// The stages that `decide` chooses for `role`, run over the whole `track` in memory.
 fn expected(track: &Block, tracks: &Path, role: Role, options: Options, studio: &Studio) -> Block {
-    let decisions = decide(tracks, options, &studio.work).unwrap();
+    let song = measured(&studio.source(), &studio.work).unwrap();
+    let decisions = decide(tracks, &song, options, &studio.work).unwrap();
     let decision = decisions.iter().find(|item| item.role == role).unwrap();
-    let mut chain = Chain::new(decision.stages(options.spectral, f64::from(RATE)));
+    let mut chain = Chain::new(decision.stages(options, 0, f64::from(RATE)));
     let mut expected = track.clone();
     expected.extend(vec![[0.0; 2]; chain.latency()]);
     chain.process(&mut expected);
@@ -195,7 +208,7 @@ fn expected(track: &Block, tracks: &Path, role: Role, options: Options, studio: 
 
 /// Check that `track`, treated alone with `options`, lines up sample by sample with its stages
 /// run in memory, and that the stages change it.
-fn assert_on_the_sample(track: &Block, role: Role, options: Options) {
+pub(super) fn assert_on_the_sample(track: &Block, role: Role, options: Options) {
     let studio = Studio::new();
     let (treated, tracks) = treat_in(&studio, track, role, options);
     let expected = expected(track, &tracks, role, options, &studio);
@@ -232,6 +245,7 @@ fn hissing() -> Block {
 /// Level change of `track` in decibels through the stages that `role` gets with "Strong".
 fn strong_change(track: &Block, role: Role, instrumental: bool) -> f64 {
     let studio = Studio::new();
+    write(&studio.source(), WaveFormat::Float32, RATE, 2, track);
     let tracks = separate(&studio, role.name(), track);
     let options = Options {
         spectral: Spectral::Strong,
@@ -291,6 +305,7 @@ fn treated_tracks_meet_a_song_at_another_rate_up_to_its_last_sample() {
     let tracks = separate(&studio, "other", &track);
     let (treated, _) = tracks::treat(
         &studio.source(),
+        &measured(&studio.source(), &studio.work).unwrap(),
         &tracks,
         studio.folder.path(),
         options,
@@ -370,23 +385,79 @@ fn profile(loudness: f64, crest: f64, tone: f64) -> Profile {
         warmth: tone,
         presence: tone,
         air: tone,
+        spectrum: Curve::through(|_| Some(tone)),
         ..Profile::default()
     }
+}
+
+fn gains(settings: TrackSettings) -> [f64; 3] {
+    let Equalizer { low, mid, high } = settings.equalizer;
+    [low.gain, mid.gain, high.gain]
 }
 
 #[test]
 fn proposals_stay_within_the_limits() {
     let mut seed = 11;
-    for _ in 0..2_000 {
-        let profile = profile(
-            -25.0 + 20.0 * noise(&mut seed),
-            15.0 + 15.0 * noise(&mut seed),
-            40.0 * noise(&mut seed),
-        );
-        for preset in PRESETS {
-            for role in ROLES {
-                let proposal = propose(&profile, &preset.track(role));
-                assert!(options(only(role, proposal)).valid(), "{proposal:?}");
+    let extreme = |tone: f64, preset: Preset, role: Role| {
+        let profile = profile(-20.0, 10.0, tone);
+        let goal = Goal::new(Style::Pop, Amount(0), &profile.spectrum);
+        gains(propose(&profile, &preset.track(role), &goal))
+    };
+    let limits: Vec<_> = PRESETS
+        .into_iter()
+        .flat_map(|preset| ROLES.map(|role| (preset, role)))
+        .map(|(preset, role)| {
+            let (most, least) = (extreme(-60.0, preset, role), extreme(60.0, preset, role));
+            (preset, role, most, least)
+        })
+        .collect();
+    for _ in 0..300 {
+        let profile = Profile {
+            spectrum: scattered(&mut seed),
+            ..profile(
+                -25.0 + 20.0 * noise(&mut seed),
+                15.0 + 15.0 * noise(&mut seed),
+                40.0 * noise(&mut seed),
+            )
+        };
+        for (style, amount) in STYLES
+            .into_iter()
+            .flat_map(|style| sweep().map(move |amount| (style, amount)))
+        {
+            let goal = Goal::new(style, amount, &profile.spectrum);
+            let reach = 3.0 * f64::from(amount.0) / 100.0 + 1e-9;
+            for (preset, role, most, least) in &limits {
+                let proposal = propose(&profile, &preset.track(*role), &goal);
+                assert!(options(only(*role, proposal)).valid(), "{proposal:?}");
+                for (band, gain) in gains(proposal).into_iter().enumerate() {
+                    assert!(
+                        (least[band] - reach..=most[band] + reach).contains(&gain),
+                        "{preset:?} {style:?} {amount:?} {role:?} {band}: {gain}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn bands_the_preset_switches_off_stay_off_with_every_style() {
+    let mut seed = 13;
+    for _ in 0..100 {
+        let profile = Profile {
+            spectrum: scattered(&mut seed),
+            ..profile(-20.0, 10.0, 0.0)
+        };
+        for (style, amount) in STYLES
+            .into_iter()
+            .flat_map(|style| sweep().map(move |amount| (style, amount)))
+        {
+            let goal = Goal::new(style, amount, &profile.spectrum);
+            for preset in PRESETS {
+                let bass = propose(&profile, &preset.track(Role::Bass), &goal);
+                assert_eq!(gains(bass), [0.0; 3], "{preset:?} {style:?} {amount:?}");
+                let [low, ..] = gains(propose(&profile, &preset.track(Role::Vocals), &goal));
+                assert_eq!(low, 0.0, "{preset:?} {style:?} {amount:?}");
             }
         }
     }
@@ -395,15 +466,16 @@ fn proposals_stay_within_the_limits() {
 #[test]
 fn only_dynamic_tracks_get_a_compressor() {
     let target = Preset::Balanced.track(Role::Vocals);
-    let dynamic = propose(&profile(-20.0, 20.0, 0.0), &target).compressor;
-    let dense = propose(&profile(-20.0, 6.0, 0.0), &target).compressor;
+    let dynamic = propose(&profile(-20.0, 20.0, 0.0), &target, &Goal::Preset).compressor;
+    let dense = propose(&profile(-20.0, 6.0, 0.0), &target, &Goal::Preset).compressor;
     assert!(dynamic.ratio > 1.2, "{dynamic:?}");
     assert_eq!(dense.ratio, 1.0);
     let punchy = Preset::Punchy.track(Role::Drums);
     let balanced = Preset::Balanced.track(Role::Drums);
     let drums = profile(-20.0, 13.0, 0.0);
     assert!(
-        propose(&drums, &punchy).compressor.ratio > propose(&drums, &balanced).compressor.ratio
+        propose(&drums, &punchy, &Goal::Preset).compressor.ratio
+            > propose(&drums, &balanced, &Goal::Preset).compressor.ratio
     );
 }
 

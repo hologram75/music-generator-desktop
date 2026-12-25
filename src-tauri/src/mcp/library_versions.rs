@@ -9,7 +9,7 @@ use crate::{
     error::{message, Result},
     flash::Sampler,
     mastering::{requests, store::LevelMaster, Options},
-    mcp::tool,
+    mcp::{server::OUTDATED_TOOLS, tool},
     renditions,
     state::AppState,
     types::Song,
@@ -19,7 +19,6 @@ use std::{collections::BTreeSet, sync::Arc};
 
 /// The public tools of this module.
 pub(in crate::mcp) const NAMES: &[&str] = &[
-    "propose_master",
     "preview_master",
     "set_cybertek",
     "rerender_song",
@@ -76,12 +75,25 @@ async fn rerender(state: Arc<AppState>, args: &Value) -> Result<Value> {
 
 async fn master(state: Arc<AppState>, args: &Value) -> Result<Value> {
     let id = string(args, "id")?.to_owned();
-    let options: Options = serde_json::from_value(args.clone())?;
+    let options = requested(args)?;
     blocking(move || {
         requests::start(&state, &id, options)?;
-        Ok(json!({"id": id, "master": state.db.song(&id)?.master}))
+        Ok(json!({"id": id, "master": state.db.song(&id)?.master, "note": OUTDATED_TOOLS}))
     })
     .await
+}
+
+/// The options of a new master. Only stored ones from before the control of the low end mean
+/// that it is off, a request without a value gets the default of the app.
+fn requested(args: &Value) -> Result<Options> {
+    let options: Options = serde_json::from_value(args.clone())?;
+    Ok(match args.get("low_end") {
+        Some(_) => options,
+        None => Options {
+            low_end: Options::default().low_end,
+            ..options
+        },
+    })
 }
 
 /// Keep slow checks of model files away from the threads that answer requests.
@@ -144,7 +156,7 @@ fn rerender_definition() -> Value {
 fn master_definition() -> Value {
     let mut options = described::<Options>();
     options["properties"]["id"] = id();
-    tool("master_song", "Master the active quality of a finished song. The original stays unchanged and an earlier master of this quality is replaced once the new one is done. With separated vocals spectral=strong also applies the de-esser. tracks=true needs the installed htdemucs model from list_stem_models and downloads nothing. Returns the queued master with its id. Wait with get_song and wait_seconds until completed=true, cancel with cancel_job(target=master). The song then uses the master. loudness=preset keeps the preset loudness as an upper bound; streaming, apple and loud aim for their LUFS target within 0.5 LU, limiting by at most 12 dB. apple (-16 LUFS) is the app's guide value for Sound Check, not an official Apple figure for music. In get_song, master.result holds loudness in LUFS, true_peak in dBTP, the estimated limiting of the loudest hundredth (limiting) and of the highest peak (deepest) in dB, audible=true when the limiting is likely heard as distortion or pumping, reach (reached, capped or missed) for a loudness target, and what the master was made from. If another quality became active meanwhile, masters still shows how this run ended.", options["properties"].take(), &["id", "tracks"], false, true)
+    tool("master_song", "Master the active quality of a finished song with the settings of the mastering dialog; each argument names its control in the app. The original stays unchanged and an earlier master of this quality is replaced once the new one is done. tracks=true needs the installed htdemucs model from list_stem_models and downloads nothing. Returns the queued master with its id. Wait with get_song and wait_seconds until completed=true, cancel with cancel_job(target=master). The song then uses the master. propose_master gives values for treatment that suit the song. In get_song, master.result.options.style names the style used, master.result holds loudness in LUFS, true_peak in dBTP, the estimated limiting of the loudest hundredth (limiting) and of the highest peak (deepest) in dB, audible=true when the limiting is likely heard as distortion or pumping, reach (reached, capped or missed) for a loudness target, and what the master was made from. If another quality became active meanwhile, masters still shows how this run ended.", options["properties"].take(), &["id", "tracks"], false, true)
 }
 
 fn select_definition() -> Value {
@@ -157,7 +169,7 @@ fn remove_definition() -> Value {
     tool("remove_master", "Permanently delete one master, named by master_id from masters in get_song. The original and all other versions stay. Cancel a running master first. Omit confirm when the client supports elicitation so the user confirms; otherwise set confirm=true only after the user agreed.", json!({"id": id(), "master_id": id(), "confirm": confirm()}), &["id", "master_id"], false, true)
 }
 
-pub(super) fn tools() -> [Value; 7] {
+pub(super) fn tools() -> [Value; 6] {
     let mut preview = described::<Options>()["properties"].take();
     preview["id"] = id();
     preview["tracks"] = json!({"const":true,"type":"boolean"});
@@ -175,7 +187,6 @@ pub(super) fn tools() -> [Value; 7] {
     cyber["inputSchema"]["minProperties"] = json!(1);
     [
         cyber,
-        tool("propose_master", "Get compressor and EQ settings per track for a finished song. treatment is null if no retained separated tracks exist. Pass treatment to preview_master or master_song.",json!({"id":id(),"preset":described::<crate::mastering::Preset>()}), &["id"], true, false),
         tool("preview_master", "Request the desktop A/B listening dialog for retained master tracks. The user starts playback locally. No audio is transferred and no master is saved.",preview, &["id","tracks"], false, false),
         rerender_definition(),
         master_definition(),

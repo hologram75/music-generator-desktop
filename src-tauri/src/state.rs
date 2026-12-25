@@ -19,8 +19,9 @@ pub struct AppState {
     pub(crate) flash: crate::flash::Flash,
     pub synthesis_probe: crate::synthesis_policy::Probe,
     pub(crate) stem_search: std::sync::Mutex<Option<tokio_util::sync::CancellationToken>>,
-    pub(crate) master_preview:
-        std::sync::Mutex<crate::mastering::preview_requests::PreviewRequests>,
+    pub(crate) master_preview: std::sync::Mutex<crate::mastering::latest_request::LatestRequest>,
+    pub(crate) own_curves: crate::mastering::own_curves::Workbench,
+    pub(crate) tokenizers: crate::text_budget::Tokenizers,
     pub phone_access: crate::phone_access::PhoneAccess,
     pub folder_grants: crate::folder_grants::FolderGrants,
 }
@@ -35,10 +36,12 @@ impl AppState {
             engine: EngineManager::default(),
             flash: Default::default(),
             synthesis_probe,
+            tokenizers: Default::default(),
             phone_access: Default::default(),
             folder_grants: Default::default(),
             stem_search: Default::default(),
             master_preview: Default::default(),
+            own_curves: Default::default(),
         }
     }
 
@@ -49,6 +52,11 @@ impl AppState {
     /// Separated tracks kept for masters came or went, so proposals and previews may have changed.
     pub(crate) fn master_tracks_changed<R: tauri::Runtime>(&self, app: &AppHandle<R>) {
         let _ = app.emit("master-tracks-changed", ());
+    }
+
+    /// An agent changed the own curves, so an open dialog has to ask for them again.
+    pub(crate) fn master_curves_changed<R: tauri::Runtime>(&self, app: &AppHandle<R>) {
+        let _ = app.emit("master-curves-changed", ());
     }
 
     pub(crate) fn work_changed<R: tauri::Runtime>(&self, app: &AppHandle<R>) {
@@ -138,7 +146,14 @@ impl AppState {
                 let source = crate::reference_audio::resolve(&self.db.root, reference)?;
                 return engine
                     .remix(&params, &selection.synthesis, &source, &cancel, progress)
-                    .await;
+                    .await
+                    .map_err(|error| {
+                        crate::engine::device::explain_silence(
+                            error,
+                            std::env::consts::OS,
+                            settings.labs_older_gpus,
+                        )
+                    });
             }
             return engine
                 .generate(
@@ -154,7 +169,8 @@ impl AppState {
             return Err(message("Native generation requires a generation operation"));
         }
         crate::catalog::ensure_runtime(selection, &self.resources, &self.db.root)?;
-        let flash = selection.provider == crate::flash::PROVIDER;
+        let flash =
+            selection.provider == crate::flash::PROVIDER && !crate::labs::contains(selection);
         if flash {
             // Consecutive songs reuse the loaded model.
             self.engine.stop();
@@ -170,7 +186,8 @@ impl AppState {
         )
         .await?
         {
-            return Err(message(
+            return Err(crate::labs::missing_models(
+                selection,
                 "Models are missing or invalid. Open the ModelPicker to verify the selected files",
             ));
         }
@@ -188,6 +205,9 @@ impl AppState {
                 .map(|(profile, program)| crate::flash::NativeEngine {
                     program,
                     version: &profile.runtime.revision,
+                    low_vram: profile.engine_settings.as_ref().is_some_and(|offered| {
+                        offered.low_vram_on(settings.flash_low_vram, crate::hardware::inspect())
+                    }),
                 });
             return crate::flash::generate(
                 &self.flash,
@@ -205,7 +225,7 @@ impl AppState {
             .await
     }
 
-    async fn generate_native(
+    pub(crate) async fn generate_native(
         &self,
         settings: &Settings,
         selection: &crate::catalog::Selection,
@@ -218,6 +238,18 @@ impl AppState {
             .profile(selection)
             .ok_or_else(|| message("Unknown native generation profile"))?;
         let resources = profile.runtime.resources(&self.resources, &self.db.root);
+        if crate::labs::contains(selection) {
+            return crate::labs::generate(
+                &self.db,
+                &profile.runtime.executable(&resources),
+                settings,
+                selection,
+                params,
+                cancel,
+                progress,
+            )
+            .await;
+        }
         match selection.provider.as_str() {
             "text2midi" => {
                 crate::engine::text2midi::generate(

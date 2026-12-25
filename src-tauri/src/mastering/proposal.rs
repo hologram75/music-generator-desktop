@@ -1,9 +1,11 @@
-//! Proposes compressor and equalizer for a track from its measurements and a target. The presets
-//! give the target today, see `track_target.rs`. Target curves per style can give another one.
+//! Proposes compressor, equalizer and transients for a track from its measurements and a target.
+//! The presets give the target, see `track_target.rs`, and the style moves it, see `Goal`.
 use super::{
+    goal::Goal,
     preset::Correction,
     profile::Profile,
     track_settings::{Band, Compressor, Equalizer, TrackSettings},
+    transients::Impact,
 };
 
 /// Ratios closer to 1 change too little to be worth a compressor.
@@ -19,7 +21,13 @@ pub(super) enum Measure {
 }
 
 impl Measure {
-    fn of(self, profile: &Profile) -> f64 {
+    /// The frequencies it covers in hertz. `BANDS` lists them in the order of this enum.
+    #[cfg(test)]
+    pub fn range(self) -> (f64, f64) {
+        super::profile::tone::BANDS[self as usize]
+    }
+
+    pub fn of(self, profile: &Profile) -> f64 {
         match self {
             Self::Bass => profile.bass,
             Self::Warmth => profile.warmth,
@@ -51,13 +59,17 @@ pub(super) struct TrackTarget {
     pub reduction: f64,
     pub attack_ms: f64,
     pub release_ms: f64,
+    /// How the hits of the track should stand out.
+    pub impact: Impact,
 }
 
-/// Settings that bring a track closer to `target`. A track that already fits keeps neutral ones.
-pub(super) fn propose(profile: &Profile, target: &TrackTarget) -> TrackSettings {
+/// Settings that bring a track closer to `target` and `goal`, within what the controls allow. A
+/// track that already fits keeps neutral ones.
+pub(super) fn propose(profile: &Profile, target: &TrackTarget, goal: &Goal) -> TrackSettings {
+    let (lowest, highest) = Band::GAIN;
     let band = |aim: Aim| Band {
         frequency: aim.frequency,
-        gain: tenths(aim.correction.gain(aim.measure.of(profile))),
+        gain: tenths(goal.track(aim.correction, aim.measure, profile)).clamp(lowest, highest),
     };
     TrackSettings {
         compressor: compressor(profile, target),
@@ -66,6 +78,7 @@ pub(super) fn propose(profile: &Profile, target: &TrackTarget) -> TrackSettings 
             mid: band(target.mid),
             high: band(target.high),
         },
+        transients: target.impact.propose(profile),
     }
 }
 
@@ -91,6 +104,6 @@ fn compressor(profile: &Profile, target: &TrackTarget) -> Compressor {
 }
 
 /// Round to the precision the controls show.
-fn tenths(value: f64) -> f64 {
+pub(super) fn tenths(value: f64) -> f64 {
     (value * 10.0).round() / 10.0
 }

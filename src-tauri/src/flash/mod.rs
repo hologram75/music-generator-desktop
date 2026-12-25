@@ -18,6 +18,7 @@ mod live;
 mod options;
 pub(crate) mod package;
 mod plan_caption;
+mod precision;
 mod release;
 mod retake;
 pub(crate) mod runtime;
@@ -30,8 +31,11 @@ mod system;
 
 pub(crate) use generation::{finished, generate};
 pub(crate) use layout::Layout;
-pub(crate) use options::validate_text;
 pub use options::FlashOptions;
+pub(crate) use options::{plan_text_budget, text_budget, validate_text, MAX_TEXT_CHARACTERS};
+pub use precision::DitPrecision;
+pub(crate) use precision::KEY as DIT_PRECISION;
+pub(crate) use release::MODEL_FOLDER;
 pub(crate) use retake::ensure_source;
 pub(crate) use sampler::{Sampler, MAX_STEPS};
 
@@ -42,6 +46,8 @@ pub(crate) struct NativeEngine<'a> {
     pub program: &'a std::path::Path,
     /// The version its catalog entry names.
     pub version: &'a str,
+    /// Keep only the models in memory that are computing.
+    pub low_vram: bool,
 }
 
 /// The running service and the song it currently plays, shared by the worker and the interface.

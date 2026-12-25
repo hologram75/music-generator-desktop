@@ -1,5 +1,5 @@
 //! Target values of the presets. The corrections still depend on what a song lacks.
-use super::Preset;
+use super::{transients::Impact, Preset};
 
 /// Move a measured level towards a target by at most `cut` or `boost` decibels.
 #[derive(Clone, Copy)]
@@ -27,13 +27,32 @@ impl Correction {
         }
     }
 
+    /// Whether the correction is switched off on purpose, without room in either direction.
+    pub fn is_off(self) -> bool {
+        self.cut == 0.0 && self.boost == 0.0
+    }
+
+    /// How far `measured` lies below the target.
+    pub fn distance(self, measured: f64) -> f64 {
+        self.target - measured
+    }
+
+    /// The distance to the target within the limits of the correction.
+    pub fn clamped(self, measured: f64) -> f64 {
+        self.distance(measured).clamp(-self.cut, self.boost)
+    }
+
     pub fn gain(self, measured: f64) -> f64 {
-        let gain = (self.target - measured).clamp(-self.cut, self.boost);
-        if gain.abs() < AUDIBLE {
-            0.0
-        } else {
-            gain
-        }
+        audible(self.clamped(measured))
+    }
+}
+
+/// `gain`, or nothing where it is too small to hear.
+pub(super) fn audible(gain: f64) -> f64 {
+    if gain.abs() < AUDIBLE {
+        0.0
+    } else {
+        gain
     }
 }
 
@@ -50,6 +69,8 @@ pub(super) struct Target {
     pub loudness: f64,
     /// How far the limiter may lower the loudest hundredth of the song.
     pub limiting: f64,
+    /// How the hits of the whole song should stand out.
+    pub impact: Impact,
 }
 
 const BALANCED: Target = Target {
@@ -62,6 +83,7 @@ const BALANCED: Target = Target {
     ratio: 1.8,
     loudness: -14.0,
     limiting: 2.5,
+    impact: Impact::NONE,
 };
 
 impl Preset {
@@ -75,6 +97,10 @@ impl Preset {
                 ratio: 2.5,
                 loudness: -11.5,
                 limiting: 4.0,
+                impact: Impact {
+                    crest: Correction::new(14.0, 0.0, 1.5),
+                    tail: 0.0,
+                },
                 ..BALANCED
             },
             Self::Warm => Target {
@@ -83,6 +109,10 @@ impl Preset {
                 presence: Correction::new(-9.0, 3.0, 0.0),
                 air: Correction::new(-12.0, 3.0, 0.0),
                 ratio: 1.5,
+                impact: Impact {
+                    crest: Correction::new(13.0, 1.5, 0.0),
+                    tail: 0.0,
+                },
                 ..BALANCED
             },
             Self::Clear => Target {

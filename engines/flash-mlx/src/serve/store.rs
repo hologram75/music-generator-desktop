@@ -1,7 +1,7 @@
 //! The songs of the service, in the folder the app gave it.
 
-use super::session::{Extension, Record, Session, Status};
-use crate::{model::lora::Identity, stages::State, timeline::Timeline, Request};
+use super::session::{Extension, Record, Session, Setup, Status};
+use crate::{stages::State, timeline::Timeline, Request};
 use anyhow::{Context, Result};
 use std::{
     collections::HashMap,
@@ -61,14 +61,14 @@ impl Store {
         Ok(session)
     }
 
-    /// A new song, written with the adapter the service runs with.
-    pub fn create(&self, request: Request, lora: Option<Identity>) -> Result<Arc<Session>> {
+    /// A new song, made with the `setup` of the service.
+    pub fn create(&self, request: Request, setup: Setup) -> Result<Arc<Session>> {
         let record = Record {
             id: new_id()?,
             status: Status::Queued,
             created: now(),
             request,
-            lora,
+            setup,
             state: State::default(),
             cut: None,
             extends: None,
@@ -118,7 +118,10 @@ impl Store {
 mod tests {
     use super::super::session::Wish;
     use super::*;
-    use crate::{model::decoder::SAMPLES_PER_FRAME, stages::Step};
+    use crate::{
+        model::{decoder::SAMPLES_PER_FRAME, lora::Identity, precision::DitPrecision},
+        stages::Step,
+    };
     use serde_json::json;
 
     fn request() -> Request {
@@ -137,7 +140,7 @@ mod tests {
 
     /// A song with two windows of rendered audio whose samples count up in `STEP`s.
     fn rendered(store: &Store) -> Arc<Session> {
-        let session = store.create(request(), None).unwrap();
+        let session = store.create(request(), Setup::default()).unwrap();
         let (mut record, mut timeline) = session.snapshot();
         record.state.step = Step::Music;
         record.state.music = vec![0; 1280];
@@ -162,7 +165,7 @@ mod tests {
     #[test]
     fn a_song_is_paused_resumed_and_stopped_by_what_the_user_asks() {
         let store = Store::open(folder("wish")).unwrap();
-        let session = store.create(request(), None).unwrap();
+        let session = store.create(request(), Setup::default()).unwrap();
         assert_eq!(session.ask(Wish::Pause).unwrap(), Status::Paused);
         assert_eq!(session.ask(Wish::Run).unwrap(), Status::Queued);
         assert_eq!(session.wish(), Wish::Run);
@@ -250,35 +253,39 @@ mod tests {
     }
 
     #[test]
-    fn a_song_and_its_retakes_remember_their_lora() {
-        let root = folder("lora");
-        let lora = Identity {
-            sha256: "a1".into(),
-            scale: 0.15,
+    fn a_song_and_its_retakes_remember_their_setup() {
+        let root = folder("setup");
+        let setup = Setup {
+            lora: Some(Identity {
+                sha256: "a1".into(),
+                scale: 0.15,
+            }),
+            dit_precision: DitPrecision::Bits4,
         };
         let id = {
             let store = Store::open(root.clone()).unwrap();
-            let plain = store.create(request(), None).unwrap();
+            let plain = store.create(request(), Setup::default()).unwrap();
             let saved = root.join(VERSIONS).join(&plain.id).join("session.json");
             let saved = std::fs::read_to_string(saved).unwrap();
             assert!(
-                !saved.contains("lora"),
-                "songs without one stay as they were"
+                !saved.contains("lora") && !saved.contains("dit_precision"),
+                "songs with the defaults stay as they were"
             );
-            store
-                .create(request(), Some(lora.clone()))
-                .unwrap()
-                .id
-                .clone()
+            let song = store.create(request(), setup.clone()).unwrap();
+            song.id.clone()
         };
         let store = Store::open(root).unwrap();
+        assert!(store
+            .recent()
+            .iter()
+            .any(|session| session.setup() == Setup::default()));
         let session = store.get(&id).unwrap();
-        assert_eq!(session.lora(), Some(lora.clone()));
+        assert_eq!(session.setup(), setup);
         let (mut record, _) = session.snapshot();
         record.state.step = Step::Music;
         session.checkpoint(&record.state).unwrap();
         let take = store.retake(&id, 0.0, 9, None).unwrap();
-        assert_eq!(take.lora(), Some(lora));
+        assert_eq!(take.setup(), setup);
     }
 
     #[test]
@@ -349,6 +356,40 @@ mod tests {
         assert_eq!(take.snapshot().0.extends, Some(1280));
         let retake = store.retake(&take.id, 10.0, 9, None).unwrap();
         assert_eq!(retake.snapshot().0.extends, None);
+    }
+
+    #[test]
+    fn an_extension_is_refused_when_its_text_does_not_fit_beside_the_kept_description() {
+        let store = Store::open(folder("kept-description")).unwrap();
+        let source = rendered(&store);
+        let (mut record, timeline) = source.snapshot();
+        record.request.song.plan_caption = Some("p".repeat(1000));
+        record.request.song.plan_caption_prompt = true;
+        record.status = Status::Complete;
+        let audio = source.pcm(0, usize::MAX).unwrap();
+        let directory = folder("kept-description-source");
+        let song = Session::create(directory, record, timeline, &audio).unwrap();
+        let extension = |lyrics: usize| {
+            Some(Extension {
+                duration: 80.0,
+                lyrics: Some("x".repeat(lyrics)),
+            })
+        };
+        let refusal = |session: &Session, lyrics| {
+            let take = session.fork("take".into(), 0, 50.0, 9, extension(lyrics));
+            take.err().map(|error| error.to_string())
+        };
+        let reason = "The description and lyrics must fit 4096 characters with their headings";
+        assert_eq!(refusal(&song, 3500).as_deref(), Some(reason));
+        assert_eq!(refusal(&song, 3000), None);
+
+        let (mut record, timeline, audio) = song
+            .fork("take".into(), 0, 50.0, 9, extension(3000))
+            .unwrap();
+        record.status = Status::Complete;
+        let directory = folder("kept-description-take");
+        let extended = Session::create(directory, record, timeline, &audio).unwrap();
+        assert_eq!(refusal(&extended, 3500).as_deref(), Some(reason));
     }
 
     #[test]

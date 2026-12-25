@@ -1,5 +1,5 @@
 import { loraText } from "../../flash/lora-messages";
-import { isFlashSong } from "../../flash/profile";
+import { flashResult, isFlashSong } from "../../flash/profile";
 import { songModel } from "../../song-model";
 import { audioTime, songIterations, songStreamMetrics, songWavFormat } from "../../song-result";
 import { generationSeconds } from "../../song-timing";
@@ -15,9 +15,13 @@ export function SongFacts({ song }: { song: Song }) {
   const number = new Intl.NumberFormat(language, { maximumFractionDigits: 3 });
   const runtime = typeof meta.runtime === "string" && meta.runtime;
   const revision = typeof meta.runtime_revision === "string" && meta.runtime_revision;
+  const quantization = typeof meta.quantization === "string" && meta.quantization;
+  const languageModel = typeof meta.language_model === "string" && meta.language_model;
   const iterations = songIterations(song);
   const variance = song.params.lm_temperature;
   const took = song.status === "done" ? generationSeconds(song) : null;
+  const { dit_precision, low_vram } = flashResult(song) ?? {};
+  const lowVram = low_vram === true || meta.low_vram === true;
   const stream = song.status === "done" ? songStreamMetrics(song) : null;
   const metric = new Intl.NumberFormat(language, { maximumFractionDigits: 2 });
 
@@ -29,6 +33,10 @@ export function SongFacts({ song }: { song: Song }) {
     <div className="song-fact-line">
       {wav && <span>{t("result_wav_format", number.format(wav.sampleRateHz / 1000), wav.channels, wav.bitsPerSample)}</span>}
       {runtime && <span title={revision || undefined}>{runtime}{revision && ` ${revision.slice(0, 8)}`}</span>}
+      {dit_precision && <span>DiT precision {dit_precision}</span>}
+      {quantization && <span>{quantization}</span>}
+      {languageModel && <span>{t("desktop_language_model")} {languageModel}</span>}
+      {lowVram && <span>Low VRAM</span>}
       {iterations && <span>{t("iterations")} {iterations}</span>}
       {variance != null && <span>{t("variance")} {metric.format(variance)}</span>}
       {took !== null && <span>{t("created_in")} {audioTime(took)}</span>}

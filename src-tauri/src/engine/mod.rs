@@ -1,7 +1,4 @@
 pub mod ace;
-pub mod ace_sft;
-pub mod ace_turbo;
-pub mod ace_xl_base;
 pub(crate) mod audiocraft;
 pub mod backend_status;
 pub mod client;
@@ -24,7 +21,6 @@ pub mod process;
 pub mod progress;
 mod response;
 pub(crate) mod stable_audio;
-pub mod stable_audio_medium;
 pub mod text2midi;
 pub(crate) mod yue2;
 use crate::{
@@ -45,6 +41,7 @@ pub struct Engine {
     processes: Vec<OwnedProcess>,
     pub client: EngineClient,
     pub backend: BackendSession,
+    older_gpus: bool,
 }
 
 // CPU-only Macs share one server: a second CPU LM would duplicate model memory.
@@ -122,6 +119,7 @@ impl Engine {
             processes,
             client,
             backend,
+            older_gpus: settings.labs_older_gpus,
         })
     }
 
@@ -146,7 +144,14 @@ async fn start_one(
         .no_proxy()
         .timeout(Duration::from_secs(2))
         .build()?;
-    let device_args = device::arguments(binary, std::env::consts::OS, cpu, cancel).await?;
+    let device_args = device::arguments(
+        binary,
+        std::env::consts::OS,
+        cpu,
+        settings.labs_older_gpus,
+        cancel,
+    )
+    .await?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
     for _ in 0..3 {
         if tokio::time::Instant::now() >= deadline {

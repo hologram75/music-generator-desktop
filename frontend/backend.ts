@@ -1,7 +1,7 @@
 import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { analysisFilename } from "./analysis-audio";
 import type { AudioPermissionPrompt } from "./audio-permission";
-import type { MasterOptions, MasterPreset, MasterTreatment } from "./mastering/types";
+import type { CurveProgress, MasterCurve, MasterOptions, MasterStyle, MasterTreatment } from "./mastering/types";
 import type { CoverBatchProgress, ExportRequest, GenerationPolicy, Bootstrap, Filter, Folder, Generation, GenerationFormPreferences, Health, Queue, Settings, SettingsPatch, SetupRequest, SetupResult, Song, Update, UpdateStream, ModelCatalog, ModelSelection, ImportRequest, ImportPreview, ImportResult, ModelsFolderPreview, LoraSearchResult, LoraSource, LoraSuggestions } from "./types";
 
 async function command<T>(name: string, args?: Record<string, unknown>): Promise<T> {
@@ -98,7 +98,20 @@ export const backend = {
   },
   startMaster: (id: string, options: MasterOptions) => command<void>("master_song", { id, options }),
   /** The proposal per separated track, null while the song has no separated tracks. */
-  proposeMaster: (id: string, preset: MasterPreset) => command<MasterTreatment | null>("propose_master", { id, preset }),
+  proposeMaster: (id: string, { preset, style, curve, style_amount }: MasterOptions) =>
+    command<MasterTreatment | null>("propose_master", { id, preset, style: style ?? null, curve: curve ?? null, styleAmount: style_amount ?? null }),
+  /** The style the app detects from the style, prompt and caption of the song. */
+  masterStyle: (id: string) => command<MasterStyle>("master_style", { id }),
+  masterCurves: () => command<MasterCurve[]>("master_curves"),
+  /** Open the file dialog of the system. Chosen files get a key and their file name, never a path. */
+  pickMasterCurveFiles: (title: string) => command<MasterCurve[]>("pick_master_curve_files", { title, filter: "Audio" }),
+  /** Measure library songs and chosen files and store the mean of their curves. */
+  createMasterCurve: (name: string, songs: string[], files: string[], request: number, onProgress: (progress: CurveProgress) => void) =>
+    command<MasterCurve>("create_master_curve", { name, songs, files, request, progress: new Channel(onProgress) }),
+  cancelMasterCurve: (request: number) => command<void>("cancel_master_curve", { request }),
+  releaseMasterCurveFiles: (files: string[]) => command<void>("release_master_curve_files", { files }),
+  renameMasterCurve: (id: string, name: string) => command<void>("rename_master_curve", { id, name }),
+  deleteMasterCurve: (id: string) => command<void>("delete_master_curve", { id }),
   /** The sample rate as u32, then original and master as paired float32 stereo frames, all little-endian. */
   previewMaster: async (id: string, options: MasterOptions, request: number): Promise<ArrayBuffer> => {
     const bytes = await command<ArrayBuffer | number[]>("preview_master", { id, options, request });
@@ -131,6 +144,7 @@ export const backend = {
   phoneAccess: () => command<import("./types").PhoneAccess>("phone_access_status"),
   setPhoneAccess: (change: { enabled?: boolean; newToken?: boolean }) => command<import("./types").PhoneAccess>("set_phone_access", { enabled: change.enabled ?? null, newToken: change.newToken ?? false }),
   generationPolicy: (selection?: ModelSelection, refresh = false) => command<GenerationPolicy>("generation_policy", { selection: selection ?? null, refresh }),
+  songTextBudget: (request: Generation) => command<import("./react/generation/text-budget").SongTextBudget>("song_text_budget", { request }),
   generationFormPreferences: () => command<GenerationFormPreferences>("get_generation_form_preferences"),
   saveGenerationFormPreferences: (values: GenerationFormPreferences) => command<void>("save_generation_form_preferences", { values }),
   health: () => command<Health>("health"),
