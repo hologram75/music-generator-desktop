@@ -1,0 +1,15 @@
+Music Generator 0.5.2 – Windows x64 – Update 2
+
+Enthält die Änderungen des Originalprojekts bis einschließlich #582.
+Das Mastering unterstützt eigene Referenzkurven und eine gezielte Bassanpassung.
+MCP bietet lokal 50 Werkzeuge. Für ChatGPT bleiben 15 Werkzeuge einzeln freigebbar.
+Lokal liefert propose_master eine operation_id für get_operations. Im ChatGPT-Tunnel
+kommt der Vorschlag direkt zurück. A/B-Vorschau und CyberTek bleiben verfügbar.
+
+Die bisherige App schließen, das ZIP vollständig in einen neuen Ordner entpacken
+und Music Generator.exe starten. Bei Bedarf die Werkzeugliste in ChatGPT aktualisieren.
+Einzelheiten stehen in MCP.md.
+
+Quellstand 84a2d1d20d3b1ebc25e9bea9792473b4472d6573
+
+Die kompakte Ausgabe benötigt die installierte Microsoft Edge WebView2 Runtime.
