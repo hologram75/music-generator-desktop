@@ -7,8 +7,9 @@
   --settings-muted: var(--theme-muted, #b5bac1);
   --settings-accent: var(--theme-accent, #5865f2);
   --settings-control-accent: var(--theme-control-accent, var(--settings-accent));
-  width: min(1000px, calc(100vw - 48px));
-  height: min(760px, calc(100dvh - 48px));
+  width: min(1200px, calc(100vw - 48px));
+  /* Tall windows keep the title bar free, small ones need every pixel. */
+  height: min(max(760px, 100dvh - 96px), 100dvh - 48px);
   max-width: none;
   max-height: none;
   padding: 0;
@@ -66,6 +67,14 @@
 .settings-expert-apply { margin-top: 14px; }
 #settingsDlg .settings-toggle { font-size: 15px; font-weight: 600; }
 #settingsDlg .settings-toggle + p { margin: 8px 54px 0 0; }
+.labs-settings { display: grid; gap: 12px; }
+.labs-setting {
+  display: grid; gap: 8px; padding: 14px 16px;
+  border: 1px solid var(--theme-line-strong, #45474e);
+  border-radius: 8px; background: var(--settings-sidebar);
+}
+#settingsDlg .labs-setting > p.small { margin: 0; }
+.labs-setting > button { justify-self: start; }
 #settingsDlg .ui-switch { --switch-accent: var(--settings-control-accent); }
 #settingsDlg .ui-switch:focus-visible { outline-color: var(--settings-accent); }
 .settings-layout-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
@@ -195,7 +204,7 @@ button.settings-theme-option { background: none; color: inherit; font-family: in
 .installed-models-heading h4 > span { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 4px; background: var(--theme-border, #ffffff12); color: var(--theme-muted, #b5bac1); font-size: 11px; font-weight: 500; }
 .installed-models-heading p { margin: 6px 0 0; }
 .installed-models-category h5 { margin: 0 0 8px; font-size: 13px; font-weight: 600; }
-.settings-inventory-table { max-height: 400px; overflow: auto; border: 1px solid var(--theme-border, #ffffff12); border-radius: 8px; scrollbar-width: thin; scrollbar-color: var(--theme-bg, #1e1f22) transparent; }
+.settings-inventory-table { max-height: max(400px, 100dvh - 590px); overflow: auto; border: 1px solid var(--theme-border, #ffffff12); border-radius: 8px; scrollbar-width: thin; scrollbar-color: var(--theme-bg, #1e1f22) transparent; }
 .settings-inventory-table table { width: 100%; border-collapse: collapse; }
 .settings-inventory-table thead th { position: sticky; top: 0; z-index: 1; padding: 10px 12px; background: var(--theme-surface-raised, #292b30); color: var(--theme-muted, #b5bac1); text-align: left; font-size: 10px; font-weight: 600; }
 .settings-inventory-table tbody :is(th, td) { padding: 12px; border-top: 1px solid var(--theme-border, #ffffff0d); background: var(--theme-surface-low, #2b2d31); color: var(--theme-text, #d4d7dc); font-size: 11px; font-weight: 400; text-align: left; vertical-align: middle; white-space: nowrap; }
@@ -206,6 +215,10 @@ button.settings-theme-option { background: none; color: inherit; font-family: in
 .stem-inventory-repository { overflow-wrap: anywhere; white-space: normal; }
 #settingsDlg .settings-inventory-table .sek { padding: 6px 9px; font-size: 11px; white-space: normal; }
 .settings-inventory-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 6px; }
+@media (min-width: 1200px) {
+  .settings-inventory-actions { flex-wrap: nowrap; }
+  #settingsDlg .settings-inventory-table .sek { white-space: nowrap; }
+}
 .engine-table-toolbar { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
 .settings-inventory-table.engine-table { max-height: none; }
 .engine-table tbody :is(th, td) { padding-block: 8px; }
@@ -231,3 +244,10 @@ button.settings-theme-option { background: none; color: inherit; font-family: in
 .chat-settings .chat-permissions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 4px 24px; }
 .chat-permissions legend { font-size: 14px; font-weight: 600; margin-bottom: 6px; }
 .chat-settings .mcp-actions button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+
+.problem-report .settings-section { display: grid; gap: 14px; justify-items: start; }
+.problem-report .settings-section > * { margin: 0; }
+#settingsDlg .problem-report .field { width: 100%; margin: 0; }
+.problem-report pre { box-sizing: border-box; width: 100%; max-height: 36vh; padding: 12px; overflow: auto; border: 1px solid var(--theme-border, #ffffff12); border-radius: 4px; background: var(--settings-input); font: 12px/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.problem-report pre:focus-visible { outline: 2px solid var(--theme-accent, #a5adff); outline-offset: 2px; }
+.problem-report-links { display: flex; flex-wrap: wrap; gap: 10px; }

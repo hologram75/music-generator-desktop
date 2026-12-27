@@ -3,6 +3,7 @@ pub mod bridge;
 pub mod chat;
 mod chat_client;
 mod chat_policy;
+mod debug;
 mod elicitation;
 mod explanation;
 mod library;

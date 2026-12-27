@@ -1,7 +1,8 @@
 //! A passage of the master before it is rendered, next to the original at the same loudness.
 use super::{
-    audio::Source,
+    audio::{Block, Source},
     decision::{decide, Decision},
+    effect::{ensure_usable, Insert, Recipe},
     excerpt, low_end,
     maximizer::CEILING_DB,
     memo::measured,
@@ -9,8 +10,8 @@ use super::{
     profile::Profile,
     render::{measure, run, shaping},
     resonance::HOP,
-    song_tracks::with_tracks,
-    track_plan::ROLES,
+    song_tracks::with_song,
+    track_plan::{Role, ROLES},
     tracks::{self, Cut},
     transients,
     work::Work,
@@ -27,20 +28,20 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// Prepare the passage of song `id` with `options`, see `render`. Only songs whose separated
-/// tracks already exist can be heard this way. A newer preview cancels this one, so does `cancel`
-/// with the same `request`, even before it begins.
+/// Prepare the passage of song `id` with `options`, see `render`. Track mode requires existing
+/// separated tracks. A newer preview cancels this one, as does `cancel` with the same `request`.
 pub(crate) async fn preview(
     state: &AppState,
     id: &str,
-    options: Options,
+    Recipe { options, effect }: Recipe,
     request: u64,
 ) -> Result<Vec<u8>> {
-    let options = state.db.resolve_curve(options)?;
-    if !options.valid() {
-        return Err(message("stem_parameters"));
+    let options = state.db.master_options(id, options)?;
+    if let Some(effect) = &effect {
+        ensure_usable(&state.db, effect)?;
     }
-    let options = options.for_song(&state.db.song(id)?);
+    let tempo = state.db.song(id)?.tempo();
+    let insert = effect.map(|effect| Insert::new(effect, tempo));
     let cancel = state.runtime.cancellation();
     if !state
         .master_preview
@@ -50,12 +51,21 @@ pub(crate) async fn preview(
     {
         return Err(Error::Cancelled);
     }
-    let result = with_tracks(state, id, cancel, move |audio, tracks, folder, work| {
-        render(audio, tracks, folder, options, work)
-    })
+    let result = with_song(
+        state,
+        id,
+        options.tracks,
+        cancel,
+        move |audio, tracks, folder, work| {
+            if options.tracks && tracks.is_none() {
+                return Err(message("master_tracks_missing"));
+            }
+            render(audio, tracks, folder, options, insert.as_ref(), work)
+        },
+    )
     .await;
     state.master_preview.lock().unwrap().finish(request);
-    result?.ok_or_else(|| message("master_tracks_missing"))
+    result
 }
 
 /// Stop preview `request`, also if it has not begun yet.
@@ -64,20 +74,33 @@ pub(crate) fn cancel(state: &AppState, request: u64) {
 }
 
 /// The loudest passage of `source` as it is and with the treatment the master gives its tracks
-/// and the whole song, at the same loudness and below the ceiling of the master.
+/// and the whole song, an effect included, at the same loudness and below the ceiling of the master.
 ///
-/// Returns little-endian bytes: the sample rate as u32, then for every frame the original and the
-/// treated stereo frame as four float32 values.
+/// Returns little-endian bytes: rate, marker and audio byte count as u32, the interleaved
+/// original and treated stereo frames, then 25 stereo peak samples per second for each separated input track, if used.
 pub(super) fn render(
     source: &Path,
-    tracks: &Path,
+    tracks: Option<&Path>,
     folder: &Path,
     options: Options,
+    insert: Option<&Insert>,
     work: &Work,
 ) -> Result<Vec<u8>> {
-    let passage = passage(source, tracks, folder, options, work)?;
+    let passage = passage(source, tracks, folder, options, insert, work)?;
     let gains = levels([&passage.heard, &passage.after]);
-    pair(passage.rate, [&passage.original, &passage.treated], gains)
+    let mut bytes = pair(passage.rate, [&passage.original, &passage.treated], gains)?;
+    if let Some(tracks) = tracks {
+        let frames = (bytes.len() - 12) / 16;
+        track_peaks(
+            &mut bytes,
+            tracks,
+            passage.first / u64::from(passage.rate),
+            frames,
+            passage.rate,
+            work,
+        )?;
+    }
+    Ok(bytes)
 }
 
 /// The two versions of a passage as Float32 WAV files with their measurements.
@@ -85,6 +108,7 @@ pub(super) struct Passage {
     pub original: PathBuf,
     pub treated: PathBuf,
     rate: u32,
+    first: u64,
     heard: Profile,
     after: Profile,
 }
@@ -103,18 +127,41 @@ const LOOK_AHEAD: u64 = 1;
 /// so the passage sounds like the master.
 pub(super) fn passage(
     source: &Path,
-    tracks: &Path,
+    tracks: Option<&Path>,
     folder: &Path,
     options: Options,
+    insert: Option<&Insert>,
     work: &Work,
 ) -> Result<Passage> {
     let start = excerpt::loudest(source, work)?;
-    passage_at(source, tracks, folder, options, start, work)
+    let mut shaped = shape(source, tracks, folder, options, start, work)?;
+    if let Some(insert) = insert {
+        let inserted = folder.join("inserted.wav");
+        insert.send(&shaped.treated, &inserted, shaped.start, work)?;
+        shaped.treated = inserted;
+    }
+    shaped.passage(folder, work)
 }
 
-/// Like `passage`, from the whole second `start`. The stages begin `warm_up` seconds earlier and
-/// the tracks end `LOOK_AHEAD` seconds later, which the passage leaves out again. So it matches
-/// the master sample by sample, apart from loudness and limiter.
+/// The loudest passage as an effect gets it in the master, and its first frame in the song.
+/// Without `tracks`, the song is shaped as a whole.
+pub(super) fn before_effect(
+    source: &Path,
+    tracks: Option<&Path>,
+    folder: &Path,
+    options: Options,
+    work: &Work,
+) -> Result<(PathBuf, u64)> {
+    let start = excerpt::loudest(source, work)?;
+    let shaped = shape(source, tracks, folder, options, start, work)?;
+    let excerpt = folder.join("excerpt.wav");
+    let first = shaped.heard.start;
+    excerpt::cut(&shaped.treated, &excerpt, shaped.heard, work)?;
+    Ok((excerpt, shaped.start + first))
+}
+
+/// Like `passage`, from the whole second `start`.
+#[cfg(test)]
 pub(super) fn passage_at(
     source: &Path,
     tracks: &Path,
@@ -123,31 +170,90 @@ pub(super) fn passage_at(
     start: u64,
     work: &Work,
 ) -> Result<Passage> {
+    shape(source, Some(tracks), folder, options, start, work)?.passage(folder, work)
+}
+
+/// A part of the song before and after its treatment, with what comes before the passage.
+struct Shaped {
+    song: PathBuf,
+    treated: PathBuf,
+    rate: u32,
+    /// Where the part begins in the song, in frames.
+    start: u64,
+    /// The frames of the part that belong to the passage.
+    heard: Range<u64>,
+}
+
+/// Treat the passage from the whole second `start`. The stages begin `warm_up` seconds earlier and
+/// the tracks end `LOOK_AHEAD` seconds later, which the passage leaves out again. Without tracks
+/// the spectral filter hears the song itself, which then begins with one of its frames, as in
+/// `cut_tracks`. So the passage matches the master sample by sample, apart from loudness and limiter.
+fn shape(
+    source: &Path,
+    tracks: Option<&Path>,
+    folder: &Path,
+    options: Options,
+    start: u64,
+    work: &Work,
+) -> Result<Shaped> {
     let before = measured(source, work)?;
-    let decisions = decide(tracks, &before, options, work)?;
+    let decisions = match tracks {
+        Some(tracks) => decide(tracks, &before, options, work)?,
+        None => Vec::new(),
+    };
     let rate = Source::open(source)?.rate;
     let from = start.saturating_sub(warm_up(&decisions));
     let seconds = from..start + excerpt::SECONDS;
+    let mut part = frames(rate, &seconds);
+    let begin = part.start + (start - from) * u64::from(rate);
+    if tracks.is_none() {
+        part.start -= part.start % HOP as u64;
+    }
     let song = folder.join("song.wav");
-    excerpt::cut(source, &song, frames(rate, &seconds), work)?;
-    let cut = folder.join("passage");
-    let part = cut_tracks(tracks, &cut, &(from..seconds.end + LOOK_AHEAD), work)?;
-    let mixed = tracks::apply(&song, &cut, folder, &decisions, options, part, work)?;
-    let shaped = folder.join("shaped.wav");
-    let stages = shaping(&before, options, true, f64::from(rate));
-    run(&mixed, stages, Some((&shaped, WaveFormat::Float32)), work)?;
-    let heard = (start - from) * u64::from(rate)..u64::MAX;
-    let original = folder.join("original.wav");
-    let treated = folder.join("heard.wav");
-    excerpt::cut(&song, &original, heard.clone(), work)?;
-    excerpt::cut(&shaped, &treated, heard, work)?;
-    Ok(Passage {
-        heard: measure(&original, work)?,
-        after: measure(&treated, work)?,
-        original,
+    excerpt::cut(source, &song, part.clone(), work)?;
+    let mixed = match tracks {
+        Some(tracks) => {
+            let cut = folder.join("passage");
+            let cut_out = cut_tracks(tracks, &cut, &(from..seconds.end + LOOK_AHEAD), work)?;
+            tracks::apply(&song, &cut, folder, &decisions, options, cut_out, work)?
+        }
+        None => song.clone(),
+    };
+    let treated = folder.join("shaped.wav");
+    let stages = shaping(
+        &before,
+        options,
+        tracks.is_some(),
+        part.start,
+        f64::from(rate),
+    );
+    run(&mixed, stages, Some((&treated, WaveFormat::Float32)), work)?;
+    Ok(Shaped {
+        song,
         treated,
         rate,
+        start: part.start,
+        heard: begin - part.start..u64::MAX,
     })
+}
+
+impl Shaped {
+    /// Leave out what comes before the passage, and measure both versions.
+    fn passage(self, folder: &Path, work: &Work) -> Result<Passage> {
+        let original = folder.join("original.wav");
+        let treated = folder.join("heard.wav");
+        let first = self.start + self.heard.start;
+        excerpt::cut(&self.song, &original, self.heard.clone(), work)?;
+        excerpt::cut(&self.treated, &treated, self.heard, work)?;
+        Ok(Passage {
+            heard: measure(&original, work)?,
+            after: measure(&treated, work)?,
+            original,
+            treated,
+            rate: self.rate,
+            first,
+        })
+    }
 }
 
 /// Seconds the stages hear before a passage: long enough for the slowest compressor of the tracks
@@ -199,8 +305,11 @@ fn levels(profiles: [&Profile; 2]) -> [f64; 2] {
 fn pair(rate: u32, files: [&Path; 2], gains: [f64; 2]) -> Result<Vec<u8>> {
     let [first, second] = files.map(Source::read_all);
     let (first, second) = (first?, second?);
-    let mut bytes = Vec::with_capacity(4 + first.len() * 16);
+    let length = first.len().min(second.len()) * 16;
+    let mut bytes = Vec::with_capacity(12 + length);
     bytes.extend(rate.to_le_bytes());
+    bytes.extend(u32::MAX.to_le_bytes());
+    bytes.extend((length as u32).to_le_bytes());
     for (a, b) in first.iter().zip(&second) {
         let samples = a.map(|sample| sample * gains[0]).into_iter();
         for sample in samples.chain(b.map(|sample| sample * gains[1])) {
@@ -208,6 +317,52 @@ fn pair(rate: u32, files: [&Path; 2], gains: [f64; 2]) -> Result<Vec<u8>> {
         }
     }
     Ok(bytes)
+}
+
+const PEAKS_PER_SECOND: u64 = 25;
+
+/// Read the same passage from each separated input, before EQ, compression and fader gain.
+fn track_peaks(
+    bytes: &mut Vec<u8>,
+    tracks: &Path,
+    start: u64,
+    frames: usize,
+    rate: u32,
+    work: &Work,
+) -> Result<()> {
+    let windows = (frames as u64 * PEAKS_PER_SECOND).div_ceil(u64::from(rate));
+    let mut peaks = vec![[[0.0_f32; 2]; 4]; windows as usize];
+    for (index, role) in [Role::Vocals, Role::Drums, Role::Bass, Role::Other]
+        .into_iter()
+        .enumerate()
+    {
+        let mut source = Source::open(&role.file(tracks))?;
+        let rate = u64::from(source.rate);
+        let first = start * rate;
+        source.select(first..first + (windows * rate).div_ceil(PEAKS_PER_SECOND))?;
+        let mut block = Block::new();
+        let mut frame = 0;
+        loop {
+            work.check()?;
+            source.read(&mut block)?;
+            if block.is_empty() {
+                break;
+            }
+            for samples in &block {
+                let window = (frame * PEAKS_PER_SECOND / rate) as usize;
+                if let Some(window) = peaks.get_mut(window) {
+                    for (peak, sample) in window[index].iter_mut().zip(samples) {
+                        *peak = peak.max(sample.abs() as f32);
+                    }
+                }
+                frame += 1;
+            }
+        }
+    }
+    for peak in peaks.into_iter().flatten().flatten() {
+        bytes.extend(peak.to_le_bytes());
+    }
+    Ok(())
 }
 
 #[cfg(test)]

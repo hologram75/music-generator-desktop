@@ -5,6 +5,7 @@ use super::{
 use crate::{
     audio_export::{self, AudioFormat},
     error::{message, Error, Result},
+    exports::names,
     state::AppState,
     types::{id, now},
 };
@@ -189,7 +190,10 @@ pub fn path(state: &AppState, id: &str, index: usize) -> Result<PathBuf> {
         .get(index)
         .filter(|_| export.status == "done")
         .ok_or_else(|| message("stem_export_missing"))?;
-    file(&managed_dir(&state.db.root, "exports", id)?, &output.file)
+    file(
+        &managed_dir(&state.db.media()?, "exports", id)?,
+        &output.file,
+    )
 }
 
 pub async fn run(state: &AppState, id: &str, cancel: &CancellationToken, notify: impl Fn()) {
@@ -232,9 +236,10 @@ async fn execute(
     request.mix.validate(&project)?;
     let (sample_rate, channels, sample_format) = export_audio_options(&request, &project)?;
     let convert_settings = sample_rate != project.rate || channels != 2;
-    let target = managed_dir(&state.db.root, "exports", id)?;
+    let media = state.db.media()?;
+    let target = managed_dir(&media, "exports", id)?;
     let parent = target.parent().expect("export parent");
-    std::fs::create_dir_all(parent)?;
+    media.create(parent)?;
     let staging = tempfile::Builder::new()
         .prefix(".export-")
         .tempdir_in(parent)?;
@@ -368,10 +373,16 @@ async fn execute(
             "wav_format": sample_format, "stems": selected_tracks,
             "raw_stems": true, "include_original_source": request.include_original,
         });
-        let original_extension = job.source.extension;
         let clipping = outputs.iter().any(|output| output.clipped);
+        let archive = song_title(state, &job).map_or_else(
+            || "stems.zip".into(),
+            |title| format!("{title} - Stems.zip"),
+        );
+        let original_extension = job.source.extension;
+        let destination = dir.join(&archive);
         tokio::task::spawn_blocking(move || {
             package(
+                &destination,
                 &dir,
                 &outputs,
                 original.as_deref(),
@@ -383,7 +394,7 @@ async fn execute(
         .await
         .map_err(|_| message("stem_export_failed"))??;
         outputs = vec![Output {
-            file: "stems.zip".into(),
+            file: archive,
             peak: None,
             clipped: clipping,
         }];
@@ -410,6 +421,13 @@ struct RenderFile {
     master: bool,
 }
 
+/// The title of the separated song with its version letter; `None` for imported recordings.
+fn song_title(state: &AppState, job: &jobs::Job) -> Option<String> {
+    let song = state.db.song(job.source.song_id.as_deref()?).ok()?;
+    let title = names::file_name(song.title.as_deref()?, names::PART)?;
+    Some(names::versioned(title, &song.letter))
+}
+
 fn stem_filename(index: usize, track: &mix::Track) -> String {
     format!(
         "{:02}-{}-{}",
@@ -420,19 +438,26 @@ fn stem_filename(index: usize, track: &mix::Track) -> String {
 }
 
 fn package_source(state: &AppState, job: &jobs::Job, request: &Request) -> Result<Option<PathBuf>> {
-    (request.kind == Kind::Package && request.include_original)
-        .then(|| job.source.original(&state.db.root))
-        .transpose()
+    if request.kind != Kind::Package || !request.include_original {
+        return Ok(None);
+    }
+    job.source.original(&state.db.media()?).map(Some)
 }
 
+/// List the audio to render. Files in a package keep plain names, because the package has the title.
 fn build_files(state: &AppState, job: &jobs::Job, request: &Request) -> Result<Vec<RenderFile>> {
     let mut files = Vec::new();
+    let title = song_title(state, job).filter(|_| request.kind != Kind::Package);
     if request.kind != Kind::Mix {
         for (index, track) in request.mix.tracks.iter().enumerate() {
             if (request.kind == Kind::Package && request.mix.version == 1)
                 || request.selected.contains(&track.role)
             {
-                let name = stem_filename(index, track);
+                let stem = stem_filename(index, track);
+                let name = match &title {
+                    Some(title) => format!("{title} - {stem}"),
+                    None => stem,
+                };
                 let asset = if request.kind == Kind::Processed {
                     track.replacement.as_ref().unwrap_or(&track.role)
                 } else {
@@ -465,7 +490,7 @@ fn build_files(state: &AppState, job: &jobs::Job, request: &Request) -> Result<V
             })
             .collect::<Result<_>>()?;
         files.push(RenderFile {
-            name: "mix".into(),
+            name: title.map_or_else(|| "mix".into(), |title| format!("{title} - Mix")),
             inputs,
             master: true,
         });
@@ -473,14 +498,8 @@ fn build_files(state: &AppState, job: &jobs::Job, request: &Request) -> Result<V
     Ok(files)
 }
 
-pub(crate) fn portable_name(name: &str) -> String {
-    let cleaned = crate::exports::clean_name(&name.chars().take(48).collect::<String>());
-    let cleaned = cleaned.trim().trim_matches('.');
-    if cleaned.is_empty() {
-        "track".into()
-    } else {
-        cleaned.into()
-    }
+fn portable_name(name: &str) -> String {
+    names::file_name(name, names::PART).unwrap_or_else(|| "track".into())
 }
 
 fn transfer(from: &Path, to: &mut impl Write, cancel: &CancellationToken) -> Result<()> {
@@ -509,6 +528,7 @@ fn copy(from: &Path, to: &Path, cancel: &CancellationToken) -> Result<()> {
 }
 
 fn package(
+    destination: &Path,
     dir: &Path,
     outputs: &[Output],
     original: Option<&Path>,
@@ -516,7 +536,7 @@ fn package(
     manifest: &serde_json::Value,
     cancel: &CancellationToken,
 ) -> Result<()> {
-    let file = std::fs::File::create(dir.join("stems.zip"))?;
+    let file = std::fs::File::create(destination)?;
     let mut archive = zip::ZipWriter::new(file);
     let options = zip::write::SimpleFileOptions::default().large_file(true);
     for output in outputs {
