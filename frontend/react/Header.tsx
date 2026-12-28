@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { bundledProfile, modelErrorText } from "../expert-mode";
 import { pathErrorText } from "../path-dialogs";
 import { useQuery } from "@tanstack/react-query";
@@ -11,9 +12,23 @@ import type { ReferenceAudio } from "./audio/useReferenceAudio";
 import { useGenerationStatus } from "./generation/GenerationStatus";
 import { generationPolicyQuery } from "./data";
 
-export function Header({selection,onAnalysis,reference,blocked=false,brandOnly=false}:{
+function Brand() {
+  const { t } = useI18n();
+  return <>
+    <a className="brand-link" href="https://alphatester.rabbitfire.de/" title={t("brand_title")} onClick={event=>{event.preventDefault();void openUrl(event.currentTarget.href);}}><img className="brand" src="/alphatester.png" alt="Alphatester"/></a>
+    <div className="divider"/><h1 className="title"><span>MUSIC</span><span>GENERATOR</span></h1>
+  </>;
+}
+
+/** Logo and name without the audio tools of the studio. */
+export function BrandHeader({ action }: { action?: ReactNode }) {
+  const { active } = useGenerationStatus();
+  return <header className="top"><WaveLogo className="logo" active={active} /><Brand />{action}</header>;
+}
+
+export function Header({selection,onAnalysis,reference,blocked=false,brandOnly=false,action}:{
   selection:ModelSelection|null;onAnalysis:(values:Record<string,unknown>,microphone:boolean)=>void;
-  reference?:ReferenceAudio;blocked?:boolean;brandOnly?:boolean;
+  reference?:ReferenceAudio;blocked?:boolean;brandOnly?:boolean;action?:ReactNode;
 }){
   const {t}=useI18n();
   const policy=useQuery({...generationPolicyQuery(selection), enabled:!brandOnly});
@@ -36,8 +51,7 @@ export function Header({selection,onAnalysis,reference,blocked=false,brandOnly=f
         disabled: !selection || policy.data?.available === false || reference.picking,
         pick: () => { void reference.pick(referenceLabel); },
       } : undefined} />}
-    <a className="brand-link" href="https://alphatester.rabbitfire.de/" title={t("brand_title")} onClick={event=>{event.preventDefault();void openUrl(event.currentTarget.href);}}><img className="brand" src="/alphatester.png" alt="Alphatester"/></a>
-    <div className="divider"/><h1 className="title"><span>MUSIC</span><span>GENERATOR</span></h1>
+    <Brand/>
     {!brandOnly && supportsReference && reference && <div className="reference-audio-status">
       <span id="generation-reference-hint" className="small">{t("mulacover_reference_hint")}</span>
       {reference.picking && <GenerationProgress wave={false} className="reference-audio-progress" label={referenceLoading} details={referenceLoading} />}
@@ -48,5 +62,6 @@ export function Header({selection,onAnalysis,reference,blocked=false,brandOnly=f
       </>}
       {referenceError && <span className="setup-error" role="alert">{referenceError}</span>}
     </div>}
+    {action}
   </header>;
 }

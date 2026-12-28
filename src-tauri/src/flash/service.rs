@@ -140,7 +140,7 @@ impl Launch {
         };
         Ok(Self {
             engine: Engine::Native,
-            program: super::system::native_program(program),
+            program: crate::mlx_build::native_program(program),
             models: models_dir.join(release::MODEL_FOLDER),
             version: version.into(),
             precision: vec!["--bits".into(), bits.into()],
@@ -268,12 +268,8 @@ struct Running {
 
 impl Running {
     fn spawn(layout: &Layout, launch: &Launch) -> Result<Self> {
-        for folder in [
-            launch.engine.sessions(layout),
-            layout.config(),
-            layout.cache(),
-            layout.work(),
-        ] {
+        layout.create_sessions(launch.engine)?;
+        for folder in [layout.config(), layout.cache(), layout.work()] {
             std::fs::create_dir_all(folder)?;
         }
         let port = free_port()?;

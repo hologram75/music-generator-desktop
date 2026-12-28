@@ -21,7 +21,7 @@ const pytorchFiles = /^(mimetic-synth|pytorch|text2midi)$/;
 export const releaseTarget = `${platform}-${architecture}${target.backend === "cuda" ? "-cuda" : ""}`;
 export const utilityResources = path.join(root, "src-tauri/resources/desktop-utilities");
 const crt = /^(vcruntime140(?:_1)?|msvcp140(?:_[12])?|concrt140)\.dll$/i;
-const utility = /^(mp3-codec(?:\.exe)?|title)$/;
+const utility = /^(mp3-codec(?:\.exe)?|title|training)$/;
 const metadata = /^(\.gitkeep|VERSION\.desktop\.json)$/;
 
 async function copyEntries(source, destination, entries) {
@@ -80,7 +80,7 @@ export async function packageEngines({ source, provenance, version, output, work
       revision += `:${await hash(path.join(source, "diffrhythm2/DIFFRHYTHM2_RUNTIME.json"))}`;
     } else if (id.startsWith("flash-")) {
       revision += `:${provenance.components[id]}`;
-    } else if (platform !== "macos") {
+    } else if (platform !== "macos" || id === "audio-cpp") {
       const component = id === "text2midi" ? "pytorch" : id;
       revision += `:${provenance.components[component]}`;
     }

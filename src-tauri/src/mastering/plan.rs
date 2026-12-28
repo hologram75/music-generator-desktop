@@ -24,15 +24,20 @@ const DENSE: f64 = 10.0;
 /// The stages that bring the whole song closer to the target curve of its style and the sound of
 /// its preset. The low end is evened out first, on the song as it was measured. The hits are shaped
 /// last, only the optimization for TikTok comes between them and the limiter. A song too quiet to
-/// measure gets nothing but that optimization.
-pub(super) fn stages(profile: &Profile, options: Options, rate: f64) -> Vec<Box<dyn Stage>> {
+/// measure gets nothing but that optimization. They hear the song from frame `start` on.
+pub(super) fn stages(
+    profile: &Profile,
+    options: Options,
+    start: u64,
+    rate: f64,
+) -> Vec<Box<dyn Stage>> {
     let Some(loudness) = profile.loudness else {
         return options.tiktok.stages(rate);
     };
     let target = options.preset.target();
     let goal = options.goal(profile);
     let [bass, warmth, presence, air] = balance(profile, options.preset, &goal);
-    let mut stages: Vec<_> = LowEnd::stage(LowEndSettings::new(profile, options), 0, rate)
+    let mut stages: Vec<_> = LowEnd::stage(LowEndSettings::new(profile, options), start, rate)
         .into_iter()
         .collect();
     stages.extend(equalizer(
@@ -49,7 +54,7 @@ pub(super) fn stages(profile: &Profile, options: Options, rate: f64) -> Vec<Box<
     }
     stages.extend(Booming::stage(options.spectral.settings(), rate));
     stages.extend(Resonance::stage(options.spectral.settings(), rate));
-    if profile.true_peak - loudness > DENSE {
+    if compresses(profile) {
         stages.push(Box::new(Compression::new(
             loudness + target.threshold,
             target.ratio,
@@ -61,6 +66,13 @@ pub(super) fn stages(profile: &Profile, options: Options, rate: f64) -> Vec<Box<
     stages.extend(Shaper::stage(target.impact.propose(profile), rate));
     stages.extend(options.tiktok.stages(rate));
     stages
+}
+
+/// Whether the song leaves room for the bus compressor.
+pub(super) fn compresses(profile: &Profile) -> bool {
+    profile
+        .loudness
+        .is_some_and(|level| profile.true_peak - level > DENSE)
 }
 
 /// Gains for bass, warmth, presence and air, as `preset` and `goal` aim for them. The shelf for

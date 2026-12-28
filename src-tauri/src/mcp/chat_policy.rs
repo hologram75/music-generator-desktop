@@ -140,7 +140,8 @@ pub(super) async fn handle<R: Runtime>(
     let result = match request["method"].as_str()? {
         "initialize" => {
             let version = match params["protocolVersion"].as_str() {
-                Some(v @ ("2025-03-26" | "2025-06-18")) => v,
+                Some("2025-03-26") => "2025-03-26",
+                Some("2025-06-18") => "2025-06-18",
                 _ => "2025-11-25",
             };
             json!({"protocolVersion":version,"capabilities":{"tools":{}},
@@ -180,6 +181,13 @@ fn safe_error(error: Error) -> &'static str {
             "Ask whether to limit CPU iterations to 30 or continue, then set cpu_iteration_decision.",
         _ => "Desktop request failed. Check IDs, model availability and input limits in the app.",
     }
+}
+
+/// The work agents may see: the queue of the app without trainings and their listening comparisons.
+fn shared_work(state: &AppState) -> std::result::Result<Vec<Value>, &'static str> {
+    let mut rows = state.db.active_work().map_err(safe_error)?;
+    rows.retain(|row| row["kind"] != "training" && row["kind"] != "comparison");
+    Ok(rows)
 }
 
 fn fields(value: &Value, keys: &[&str]) -> Value {
@@ -239,7 +247,7 @@ async fn call<R: Runtime>(
             out["busy"] = json!(state.runtime.is_busy());
         }
         if wants("queue") {
-            let rows = state.db.active_work().map_err(safe_error)?;
+            let rows = shared_work(&state)?;
             let queued = rows.iter().filter(|r| r["status"] == "queued").count();
             out["queue"] = json!({"queued":queued,"running":rows.len()-queued});
         }
@@ -401,9 +409,7 @@ async fn submit<R: Runtime>(
             .clone()
             .ok_or("Check the queue before resubmitting this job.");
     }
-    if receipts.len() >= 60
-        || state.db.active_work().map_err(safe_error)?.len() as u64 + variants > MAX_JOBS
-    {
+    if receipts.len() >= 60 || shared_work(state)?.len() as u64 + variants > MAX_JOBS {
         return Err("Queue limit reached. Wait for jobs to finish before submitting more.");
     }
     // Reserve before awaiting: a dropped HTTP request may leave blocking work running.
@@ -481,6 +487,56 @@ mod tests {
             "update_song",
             json!({"id":"a","title":"test","confirm":true})
         ));
+    }
+
+    /// The queue of the app also holds trainings. Like the local agents, the tunnel neither reports nor counts them.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn trainings_stay_out_of_the_tunnel_queue_and_its_limit() {
+        use crate::db::Database;
+        let root = tempfile::tempdir().unwrap();
+        let app = tauri::test::mock_app();
+        let state = Arc::new(AppState::new(
+            Database::open(root.path()).unwrap(),
+            root.path().join("resources"),
+        ));
+        let db = &state.db;
+        db.lock()
+            .execute(
+                "INSERT INTO training_datasets(id,name,created_at) VALUES('dataset','Mine','2026-01-01T00:00:00Z')",
+                [],
+            )
+            .unwrap();
+        for index in 0..MAX_JOBS {
+            db.lock()
+                .execute(
+                    "INSERT INTO training_jobs(id,dataset_id,trainer,options,status,created_at,queued_at)
+                     VALUES(?1,'dataset','ace','{}','queued','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')",
+                    [format!("training{index}")],
+                )
+                .unwrap();
+        }
+        let allowed = vec!["get_context".to_owned(), "generate_music".to_owned()];
+        let rpc = |name: &str, arguments: Value| {
+            handle(
+                json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":name,"arguments":arguments}}),
+                &allowed,
+                state.clone(),
+                app.handle(),
+            )
+        };
+        let context = rpc("get_context", json!({"sections":["queue"]}))
+            .await
+            .unwrap();
+        assert_eq!(
+            context["result"]["structuredContent"]["queue"],
+            json!({"queued":0,"running":0}),
+            "{context}"
+        );
+        let submit = rpc("generate_music", json!({"prompt":"test"}))
+            .await
+            .unwrap();
+        assert!(!submit.to_string().contains("Queue limit"), "{submit}");
     }
 
     #[cfg(unix)]
