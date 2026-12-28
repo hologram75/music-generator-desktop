@@ -29,6 +29,7 @@ Einrichtung und Werkzeugliste: [MCP-Anleitung](mcp.md).
 ## Update
 
 - Die bisherige App schließen, das ZIP vollständig in einen neuen Ordner entpacken und **Music Generator.exe** starten. Die kompakte Ausgabe benötigt die installierte Microsoft Edge WebView2 Runtime.
+- Die Update-Prüfung der App bietet diese Version auch von selbst an: Sie fragt `releases/latest` von [hologram75/music-generator-desktop](https://github.com/hologram75/music-generator-desktop/releases) ab. Vorschaukanäle wie im Hauptprojekt gibt es im Fork nicht.
 - Die Engine-Pakete dieses Builds liegen im selben Release. Die App installiert und aktualisiert Engines von dort.
 - Beim ersten Start kommen acht Tabellen für das LoRA-Training dazu, in vier Migrationsschritten. Sichere die Bibliothek vor dem Update: 0.5.2 öffnet eine Bibliothek mit diesem Datenbankstand nicht mehr.
 - **Problem melden** führt wie im Hauptprojekt zu dessen Issue-Tracker.

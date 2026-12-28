@@ -10,9 +10,9 @@ Dieser Fork beinhaltet alle Funktionen des Hauptprojekts und wurde von mir um ei
 
 **Quellstand 0.5.3** · [Versionshinweise zum Fork](docs/release-0.5.3.md) · [Windows-Downloads des Forks](https://github.com/hologram75/music-generator-desktop/releases/tag/v0.5.3) · Upstream-Stable **CyberTek 0.5.1** (27. Dezember 2026).
 
-[Stable-Downloads](https://github.com/rabbitfiremediacreation/music-generator-desktop/releases/tag/v0.5.1) · [Versionshinweise](https://rabbitfiremediacreation.github.io/music-generator-desktop/de/releases/0-5-0/) · [Interaktiver Studio-Rundgang](https://rabbitfiremediacreation.github.io/music-generator-desktop/de/#features)
+Beim Hauptprojekt: [Stable-Downloads](https://github.com/rabbitfiremediacreation/music-generator-desktop/releases/tag/v0.5.1) · [Versionshinweise](https://rabbitfiremediacreation.github.io/music-generator-desktop/de/releases/0-5-0/) · [Interaktiver Studio-Rundgang](https://rabbitfiremediacreation.github.io/music-generator-desktop/de/#features)
 
-Für Vorschauversionen gibt es zwei Kanäle. [Dev](https://github.com/rabbitfiremediacreation/music-generator-desktop/releases?q=develop&expanded=false) folgt Änderungen auf `develop`, wo die nächste Version entsteht. [Nightly](https://github.com/rabbitfiremediacreation/music-generator-desktop/releases?q=daily&expanded=false) erscheint täglich als **Daily**. Die Web-App wird im Repository [music-generator](https://github.com/rabbitfiremediacreation/music-generator) weiter gepflegt.
+Das Hauptprojekt bietet für Vorschauversionen zwei Kanäle. [Dev](https://github.com/rabbitfiremediacreation/music-generator-desktop/releases?q=develop&expanded=false) folgt Änderungen auf `develop`, wo die nächste Version entsteht. [Nightly](https://github.com/rabbitfiremediacreation/music-generator-desktop/releases?q=daily&expanded=false) erscheint täglich als **Daily**. Die Web-App wird im Repository [music-generator](https://github.com/rabbitfiremediacreation/music-generator) weiter gepflegt. Dieser Fork veröffentlicht nur Stable-Versionen: Die Update-Prüfung installierter Fork-Pakete fragt `releases/latest` von [hologram75/music-generator-desktop](https://github.com/hologram75/music-generator-desktop/releases) ab; Daily- und Develop-Kanäle hat der Fork nicht.
 
 ## Oberfläche
 
@@ -34,7 +34,7 @@ Für Vorschauversionen gibt es zwei Kanäle. [Dev](https://github.com/rabbitfire
 
 Für Intel-Macs bleibt [0.4.1](https://github.com/rabbitfiremediacreation/music-generator-desktop/releases/tag/v0.4.1) die letzte Version. Installierte Intel-Versionen laufen weiter und melden bei der Update-Prüfung 0.4.1 als aktuell.
 
-Lokal gebaute Pakete liegen in `release/`. [Veröffentlichte Downloads und Vorschau-Builds](https://github.com/rabbitfiremediacreation/music-generator-desktop/releases)
+Lokal gebaute Pakete liegen in `release/`. [Veröffentlichte Downloads und Vorschau-Builds des Hauptprojekts](https://github.com/rabbitfiremediacreation/music-generator-desktop/releases)
 
 **Windows-Startfehler in 0.1.2:** Bei `state not managed for field startup` auf [v0.1.3](https://github.com/rabbitfiremediacreation/music-generator-desktop/releases/tag/v0.1.3) oder neuer aktualisieren. Dessen Windows-ZIP und MSI enthalten den Fix aus [PR #49](https://github.com/rabbitfiremediacreation/music-generator-desktop/pull/49), der den Startup-State vor dem Erzeugen der Fenster registriert. [Download-Anleitung, weitere Testbuilds und Abgrenzung zum schwarzen Hauptfenster](docs/desktop.md#windows-startup-error-in-012).
 

@@ -1,6 +1,6 @@
 # Music Generator 0.5.2 · MCP und ChatGPT für Windows x64
 
-Mit 0.5.2 kannst du über MCP einen Master vorbereiten, ihn am PC anhören und anschließend rendern lassen. Der lokale MCP-Server bietet jetzt 46 Werkzeuge. Für den privaten ChatGPT-Tunnel kannst du 15 Werkzeuge einzeln freigeben.
+Mit 0.5.2 kannst du über MCP einen Master vorbereiten, ihn am PC anhören und anschließend rendern lassen. Der lokale MCP-Server bietet jetzt 46 Werkzeuge, mit **Update 2** fünfzig. Für den privaten ChatGPT-Tunnel kannst du 15 Werkzeuge einzeln freigeben.
 
 ## Drei neue Werkzeuge für beide Zugänge
 
@@ -22,5 +22,11 @@ Mit `get_song` kannst du die aktive Version, den Mastering-Status und Messwerte 
 Entpacke das Windows-x64-ZIP vollständig in einen eigenen Ordner. Beende die bisherige App und starte **Music Generator.exe** aus dem neuen Ordner. Die App verwendet die geprüften Windows-Enginepakete aus CyberTek 0.5.0.
 
 Die acht neuen Tunnelrechte sind standardmäßig aus. Wähle sie unter **Einstellungen → MCP & Integrationen → ChatGPT** aus, wende die Änderungen an und aktualisiere die Werkzeugliste in ChatGPT. Für Änderungen an Darstellung, Master und Songversionen verlangt der Tunnel nach deiner Zustimmung zusätzlich `confirm: true`.
+
+## Update 2
+
+Update 2 (Windows x64) bringt den Fork auf den Stand des Hauptprojekts bis [PR #582](https://github.com/rabbitfiremediacreation/music-generator-desktop/pull/582), der Vorbereitung von dessen 0.5.1. Aus dem Hauptprojekt kommen damit unter anderem: eigene Zielkurven und Stilrichtung mit Stilstärke fürs Mastering, Transienten und Tiefbass-Kontrolle, Lautheitsziele, die TikTok-Optimierung, der De-Esser auf getrenntem Gesang, DiT-Präzision und Low VRAM für die native Flash-Engine, die Labs-Experimente ACE Music v1 Flash auf Vulkan und acemusic.cpp, die Wahl der Quantisierung der Labs-Engines, der FP16-Schalter für ältere Grafikkarten und die Textgrenzen der Labs-Engines. Work-Ordner unterbrochener Songs räumt der nächste Start auf.
+
+Im MCP-Server kommen vier Werkzeuge für eigene Zielkurven dazu: `list_master_curves`, `create_master_curve`, `rename_master_curve` und `delete_master_curve`. Der lokale Server bietet damit 50 Werkzeuge; der ChatGPT-Tunnel bleibt bei 15. `propose_master` schlägt nun auch Transienten vor; die Werkzeugliste in ChatGPT sollte nach dem Update neu geladen werden.
 
 [MCP-Anleitung mit Beispielen](https://github.com/hologram75/music-generator-desktop/blob/v0.5.2/docs/mcp.md) · [Änderungen in 0.5.1](https://github.com/hologram75/music-generator-desktop/releases/tag/v0.5.1)
