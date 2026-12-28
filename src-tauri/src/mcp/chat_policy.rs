@@ -140,7 +140,8 @@ pub(super) async fn handle<R: Runtime>(
     let result = match request["method"].as_str()? {
         "initialize" => {
             let version = match params["protocolVersion"].as_str() {
-                Some(v @ ("2025-03-26" | "2025-06-18")) => v,
+                Some("2025-03-26") => "2025-03-26",
+                Some("2025-06-18") => "2025-06-18",
                 _ => "2025-11-25",
             };
             json!({"protocolVersion":version,"capabilities":{"tools":{}},
