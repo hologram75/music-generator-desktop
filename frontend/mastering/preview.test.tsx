@@ -110,6 +110,37 @@ it("reports an MCP preview of a song that cannot be read and plays nothing", asy
   expect(calls("preview_master")).toHaveLength(0);
 });
 
+it("keeps an MCP preview silent while the song has no separated tracks", async () => {
+  mocks.invoke.mockImplementation((command: string) => Promise.resolve(
+    command === "get_song" ? song() : command === "propose_master" ? null : passage()));
+  renderFlash(<McpStudioControls />);
+  act(() => handlers.get("mcp-master-preview")!({ payload: { id: "song", options: defaultMasterOptions } }));
+  const audition = await screen.findByRole<HTMLButtonElement>("button", { name: "Ausschnitt vorhören" });
+  await screen.findByText("Bis zur ersten Spurtrennung hörst du die Stereosumme. Der erste Master mit getrennten Spuren verwendet die vorgeschlagenen Werte.");
+  expect(audition.disabled).toBe(true);
+  expect(calls("preview_master")).toHaveLength(0);
+});
+
+it("follows a second MCP preview request and stops the passage of the first", async () => {
+  mocks.invoke.mockImplementation((command: string, args: { id?: string }) => Promise.resolve(
+    command === "get_song" ? { ...song(), id: args.id }
+      : command === "propose_master" ? { vocals: settings, drums: settings, bass: settings, other: settings } : passage()));
+  renderFlash(<McpStudioControls />);
+  act(() => handlers.get("mcp-master-preview")!({ payload: { id: "first", options: defaultMasterOptions } }));
+  const first = await screen.findByRole<HTMLButtonElement>("button", { name: "Ausschnitt vorhören" });
+  await waitFor(() => expect(first.disabled).toBe(false));
+  fireEvent.click(first);
+  await screen.findByRole("button", { name: "Vorhören beenden" });
+  act(() => handlers.get("mcp-master-preview")!({ payload: { id: "second", options: defaultMasterOptions } }));
+  const second = await screen.findByRole<HTMLButtonElement>("button", { name: "Ausschnitt vorhören" });
+  expect(screen.queryByRole("button", { name: "Vorhören beenden" })).toBeNull();
+  await waitFor(() => expect(second.disabled).toBe(false));
+  expect(calls("preview_master")).toHaveLength(1);
+  fireEvent.click(second);
+  await screen.findByRole("button", { name: "Vorhören beenden" });
+  expect(calls("preview_master")[1]).toMatchObject({ id: "second", options: defaultMasterOptions });
+});
+
 it("plays the version chosen while the passage was loading, at the player's volume", async () => {
   const { answer } = await preview(song());
   fireEvent.click(within(document.querySelector<HTMLElement>(".master-preview")!).getByRole("radio", { name: "Original" }));
