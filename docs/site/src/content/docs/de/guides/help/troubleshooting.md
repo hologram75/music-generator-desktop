@@ -25,7 +25,7 @@ Schließe andere Programme, verkürze den Song oder wähle ein kleineres Modell.
 
 ## Der Song klingt verzerrt
 
-Stelle unter **Einstellungen → Modelle → LLM - Text** die Option **Sprachmodell rechnet auf** auf **Nur CPU**. Die Klangerzeugung nutzt weiterhin die Grafikkarte.
+Stelle unter **Einstellungen → Modelle → Text & Bild** die Option **Sprachmodell rechnet auf** auf **Nur CPU**. Die Klangerzeugung nutzt weiterhin die Grafikkarte.
 
 ## Ein Modell lässt sich nicht auswählen
 

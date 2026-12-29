@@ -112,7 +112,7 @@ The tracks take up about 85 MB per minute of music. The app only keeps them for 
 
 Under **Adjust mix**, every track has a channel of its own: vocals, drums, bass and other accompaniment. Instrumentals have no vocals channel. With **Stereo mix**, the channels are inactive.
 
-- **Volume:** The fader turns the track down or up by as much as 3 dB. For bigger changes, use the [mixer](../../stems/mixer/).
+- **Volume:** The fader turns the track up by as much as 3 dB and down by as much as 6 dB. For bigger changes, use the [mixer](../../stems/mixer/).
 - **Compression**, **Lows**, **Mids** and **Highs:** The app measures the tracks and proposes values that suit the preset and style. Very dynamic tracks are evened out a little, dull or booming ones get a little EQ. Whatever already fits stays as it is.
 - **Details:** This holds threshold, attack, release and the frequencies.
 

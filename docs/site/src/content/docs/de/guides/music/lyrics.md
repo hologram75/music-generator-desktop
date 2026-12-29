@@ -27,7 +27,7 @@ Nachtzug, nimm mich mit
 Bis der Morgen uns findet
 ```
 
-Verfügbar sind `[intro]`, `[verse]`, `[pre-chorus]`, `[chorus]`, `[bridge]`, `[outro]` und `[instrumental]`. Der Knopf **[instrumental]** schaltet den ganzen Song auf Instrumental um.
+Verfügbar sind `[intro]`, `[verse]`, `[pre-chorus]`, `[chorus]`, `[bridge]` und `[outro]`. Der Knopf **[instrumental]** schaltet den ganzen Song auf Instrumental um.
 
 ## Sprache einstellen
 

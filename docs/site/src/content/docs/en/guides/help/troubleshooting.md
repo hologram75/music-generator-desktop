@@ -25,7 +25,7 @@ Close other programs, shorten the song or choose a smaller model. Expert Mode of
 
 ## The song sounds distorted
 
-Under **Settings → Models → LLM - Text**, set **Language model runs on** to **CPU only**. Sound generation still uses the graphics card.
+Under **Settings → Models → Text & images**, set **Language model runs on** to **CPU only**. Sound generation still uses the graphics card.
 
 ## A model cannot be selected
 

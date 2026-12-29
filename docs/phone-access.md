@@ -78,14 +78,31 @@ All bodies are JSON; errors are `{"detail": "…"}`.
 | `GET /api/songs?q=&favorites=true&folder=&group=` | array of songs, newest first, at most 500. `folder`: `""` all, `none` unsorted, otherwise a folder ID |
 | `GET /api/songs/{id}` | one song |
 | `PATCH /api/songs/{id}` with any of `favorite`, `title`, `folder_id` (`null` = unsorted) | updated song |
+| `POST /api/songs/{id}/cancel` | `{"cancelled": <bool>}`; cancels a waiting or running song |
 | `GET /api/songs/{id}/audio` | audio with `Accept-Ranges: bytes`; `Range: bytes=a-b`, `a-` and `-n` answer `206` with `Content-Range`, unsatisfiable ranges `416` |
 | `GET /api/songs/{id}/audio?download=true&format=<key>` | attachment `<title>_<seed>.<ext>` in the requested format, using the studio converter and cache. Use a key from `audio_export.formats`. Omitting `format` preserves the legacy download behavior. |
+| `GET /api/songs/{id}/midi` | attachment `<title>_<seed>.mid` of a finished MIDI song; `404` for other songs |
 | `GET /api/pwa/library?q=&favorites=true&folder=` | PWA cards and folder counts as `{songs, folders}`, with `ETag`; matching `If-None-Match` returns an empty `304` |
 | `GET /api/folders` | `{folders:[{id,name,count}], all, none}` |
 | `POST /api/folders {name}` | `{id, name}` |
 | `GET /api/queue` | `{running:[{id,status,message,caption}], queued, library:{count,bytes}, active, progress, audio_export:{default_format,formats}}` |
+| `GET /api/generation-profile` | active model selection as `{selection, name, capabilities, available, unavailable_reason}`, with `Cache-Control: no-store` |
 | `POST /api/generate` | `{group_id, ids}` |
 | `POST /api/analyze`, multipart field `audio` | `{caption, lyrics, bpm, keyscale, timesignature, vocal_language, duration}` |
+| `GET /api/stems/models` | separation model catalog |
+| `GET /api/stems/jobs?song_id=&folder_id=&offset=` | stem projects, newest first |
+| `POST /api/stems/jobs {song_id, model_id, …}` | `{"id"}` of the new stem project from a library song |
+| `GET /api/stems/jobs/{id}` | one stem project |
+| `POST /api/stems/jobs/{id}/cancel` | `{"cancelled": <bool>}` |
+| `POST /api/stems/jobs/{id}/retry` | `{"id"}` |
+| `GET /api/stems/jobs/{id}/audio/{role}` | one track of the project as a stream |
+| `GET /api/stems/jobs/{id}/mixes` | saved mix versions |
+| `POST /api/stems/jobs/{id}/mixes {version?, name, mix}` | saved mix version |
+| `GET /api/stems/jobs/{id}/exports` | export runs of the project |
+| `POST /api/stems/exports` | `{"id"}` of the new export run |
+| `GET /api/stems/exports/{id}` | export status and result files |
+| `POST /api/stems/exports/{id}/cancel` | `{"cancelled": <bool>}` |
+| `GET /api/stems/exports/{id}/files/{index}` | one result file as an attachment |
 
 A song carries the desktop fields (`id, group_id, title, caption, lyrics, status, message, favorite, letter, folder_id, created_at, result_meta, …`) plus `url` (`/api/songs/<id>/audio` for finished songs with audio, otherwise `null`). Local file paths are not sent. In `result_meta`, `duration` and `bpm` are numbers and `keyscale` and `vocal_language` strings, or absent.
 

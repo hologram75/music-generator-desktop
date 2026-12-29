@@ -112,7 +112,7 @@ Die Spuren belegen etwa 85 MB pro Songminute. Die App behält sie nur für den z
 
 Unter **Mix anpassen** hat jede Spur einen eigenen Kanal: Gesang, Schlagzeug, Bass und übrige Begleitung. Bei Instrumentals fehlt der Gesang. Mit **Stereosumme** sind die Kanäle inaktiv.
 
-- **Lautstärke:** Der Fader macht die Spur um bis zu 3 dB leiser oder lauter. Für größere Änderungen nimm den [Mixer](../../stems/mixer/).
+- **Lautstärke:** Der Fader macht die Spur um bis zu 3 dB lauter oder 6 dB leiser. Für größere Änderungen nimm den [Mixer](../../stems/mixer/).
 - **Kompression**, **Tiefen**, **Mitten** und **Höhen:** Die App misst die Spuren und schlägt Werte passend zu Preset und Stilrichtung vor. Sehr dynamische Spuren werden etwas verdichtet, dumpfe oder dröhnende etwas entzerrt. Was schon passt, bleibt unverändert.
 - **Details:** Hier findest du Schwelle, Attack, Release und die Frequenzen.
 

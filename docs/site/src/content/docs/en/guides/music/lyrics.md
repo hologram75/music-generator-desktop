@@ -27,7 +27,7 @@ Night train, take me with you
 Until the morning finds us
 ```
 
-Available tags are `[intro]`, `[verse]`, `[pre-chorus]`, `[chorus]`, `[bridge]`, `[outro]` and `[instrumental]`. The **[instrumental]** button switches the whole song to instrumental.
+Available tags are `[intro]`, `[verse]`, `[pre-chorus]`, `[chorus]`, `[bridge]` and `[outro]`. The **[instrumental]** button switches the whole song to instrumental.
 
 ## Set the language
 
