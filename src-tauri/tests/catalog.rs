@@ -495,6 +495,8 @@ fn mulacover_resolves_only_the_pinned_native_package_and_never_becomes_a_starter
     assert_eq!(codec_source(profile), codec_source(heartmula));
     let mut unsupported = music_generator::hardware::inspect().clone();
     unsupported.platform = "windows";
+    // Below the RAM minimum of the Windows targets, whatever the memory of this computer.
+    unsupported.ram_bytes = 8 * 1024u64.pow(3);
     assert!(!catalog::compatible(&profile.selection, &unsupported).unwrap());
     unsupported.platform = "macos";
     unsupported.ram_bytes = 16 * 1024u64.pow(3);
