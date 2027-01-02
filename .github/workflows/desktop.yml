@@ -4,8 +4,6 @@ on:
   pull_request:
   push:
     branches: [develop]
-  schedule:
-    - cron: '23 3 * * *'
   release:
     types: [published]
 permissions:
